@@ -1,7 +1,5 @@
 // Your company details — printed on every invoice.
 // Edit here, or change them on the page under "Company details" (saved in that browser).
-// Bank fields are left empty on purpose (this repo is public) — fill them on the page
-// under "Company details"; they are then saved only in your browser.
 // Note: if you host this folder on a public website, anyone who opens it can read this file.
 window.COMPANY = {
   name: "Backbone First LLP",
@@ -14,10 +12,10 @@ window.COMPANY = {
   website: "",
   gstin: "08AAYFB3810D1ZH",
   llpin: "AAY-3726",
-  bank: "",
-  branch: "",
-  accNo: "",
-  ifsc: "",
+  bank: "IDFC FIRST BANK",
+  branch: "Chomu, Jaipur",
+  accNo: "10078395120",
+  ifsc: "IDFB0042126",
   vendorCode: "2000015899",    // your vendor code at IISc (SAP BPN)
   prefix: "BF",                // invoice number prefix → BF/26-27/0001
   color: "#1d6fb8",            // accent colour

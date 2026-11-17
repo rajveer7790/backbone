@@ -30,7 +30,8 @@ const IC={
  user:'<svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4-6 8-6s7 2 8 6"/></svg>'};
 
 /* ---------- state ---------- */
-const CO={...(window.COMPANY||{}),...load(K_CO,{})};
+const CO={...(window.COMPANY||{})};
+Object.entries(load(K_CO,{})).forEach(([k,v])=>{if(v!==""&&v!=null)CO[k]=v}); // page edits win, but blanks never hide config.js values
 const blankItem=()=>({desc:"",part:"",hsn:"",qty:"1",unit:"No",rate:"",gst:"18"});
 function nextNo(date){const fy=fyOf(date),last=load(K_LAST,{});const n=(last.fy===fy?last.n:0)+1;return `${(CO.prefix||"INV").trim()}/${fy}/${String(n).padStart(4,"0")}`}
 function markUsed(no,date){const m=String(no).match(/(\d+)\s*$/);if(!m)return;const fy=fyOf(date),last=load(K_LAST,{});if(last.fy!==fy||+m[1]>last.n)keep(K_LAST,{fy,n:+m[1]})}

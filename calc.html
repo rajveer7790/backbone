@@ -12,31 +12,25 @@
 </header>
 
 <div class="calc">
-  <div>
-    <div class="card"><h3>Purchase &amp; sale</h3>
-      <div class="grid g2">
-        <label class="fld full"><span>Purchase price including GST (₹)</span><input type="number" id="purchase" value="3200" min="0" inputmode="decimal"></label>
-        <label class="fld"><span>Purchase GST rate (%)</span><input type="number" id="purchaseGST" value="18" min="0" inputmode="decimal"></label>
-        <label class="fld"><span>Sale GST rate (%)</span><input type="number" id="saleGST" value="18" min="0" inputmode="decimal"></label>
-        <label class="fld"><span>Required final profit (%)</span><input type="number" id="profit" value="25" min="0" inputmode="decimal"></label>
-        <label class="fld"><span>Additional expenses (₹)</span><input type="number" id="expenses" value="0" min="0" inputmode="decimal"></label>
-      </div>
-      <div class="fld" style="margin-top:12px"><span>Input tax credit (ITC) available?</span>
-        <div class="seg"><button class="on" data-itc="yes">Yes</button><button data-itc="no">No</button></div></div>
-      <div class="err" id="error"></div>
+  <div class="card cin">
+    <div class="grid c3">
+      <label class="fld c-wide"><span>Purchase price incl. GST (₹)</span><input type="number" id="purchase" value="3200" min="0" inputmode="decimal"></label>
+      <label class="fld"><span>Extra expenses (₹)</span><input type="number" id="expenses" value="0" min="0" inputmode="decimal"></label>
+      <label class="fld"><span>Purchase GST %</span><input type="number" id="purchaseGST" value="18" min="0" inputmode="decimal"></label>
+      <label class="fld"><span>Sale GST %</span><input type="number" id="saleGST" value="18" min="0" inputmode="decimal"></label>
+      <label class="fld"><span>Profit %</span><input type="number" id="profit" value="25" min="0" inputmode="decimal"></label>
+      <div class="fld"><span>ITC available?</span><div class="seg"><button class="on" data-itc="yes">Yes</button><button data-itc="no">No</button></div></div>
     </div>
+    <div class="err" id="error"></div>
   </div>
 
-  <div>
-    <div class="final">
-      Final invoice amount
-      <div class="big" id="fInvoice">—</div>
-      Final profit after GST
-      <div class="mid" id="fProfit">—</div>
-      Profit on investment: <b id="fPct">—</b>
-    </div>
-    <div class="card" id="rows"></div>
+  <div class="tiles">
+    <div class="tile main"><span>Final invoice amount</span><b id="fInvoice">—</b></div>
+    <div class="tile"><span>Selling price (excl. GST)</span><b id="fBase">—</b></div>
+    <div class="tile"><span>Profit after GST</span><b id="fProfit">—</b><small id="fPct"></small></div>
   </div>
+
+  <div class="card kv" id="rows"></div>
 </div>
 
 <script>
@@ -53,7 +47,7 @@ function calculate(){
 
   if([purchase,purchaseGST,saleGST,profitRate,expenses].some(v=>!Number.isFinite(v)||v<0)||purchase<=0){
     $("error").textContent="Please enter valid positive values.";
-    $("rows").innerHTML="";["fInvoice","fProfit","fPct"].forEach(i=>$(i).textContent="—");
+    $("rows").innerHTML="";["fInvoice","fBase","fProfit","fPct"].forEach(i=>$(i).textContent="—");
     return;
   }
   $("error").textContent="";
@@ -73,23 +67,17 @@ function calculate(){
   const cashProfit=invoiceTotal-investment-netGST;
 
   const rows=[
-    ["Purchase amount",purchase],
-    ["Purchase without GST",purchaseBase],
-    ["Input GST",inputGST],
-    ["Eligible ITC",inputCredit],
-    ["Additional expenses",expenses],
-    ["Total investment",investment],
-    ["Effective cost",actualCost],
-    ["Selling price without GST",sellingBase,1],
-    ["Output GST",outputGST],
-    ["Net GST payable",netGST],
-    ["Unused ITC",unusedCredit],
+    ["Purchase without GST",purchaseBase],["Input GST",inputGST],
+    ["Eligible ITC",inputCredit],["Total investment",investment],
+    ["Effective cost",actualCost],["Output GST",outputGST],
+    ["Net GST payable",netGST],["Unused ITC",unusedCredit],
     ["Cash profit",cashProfit]
   ];
-  $("rows").innerHTML=rows.map(([l,v,h])=>`<div class="rrow${h?" hl":""}"><span>${l}</span><b>${money(v)}</b></div>`).join("");
+  $("rows").innerHTML=rows.map(([l,v])=>`<div class="rrow"><span>${l}</span><b>${money(v)}</b></div>`).join("");
   $("fInvoice").textContent=money(invoiceTotal);
+  $("fBase").textContent=money(sellingBase);
   $("fProfit").textContent=money(finalProfit);
-  $("fPct").textContent=(finalProfit/investment*100).toFixed(2)+"%";
+  $("fPct").textContent=(finalProfit/investment*100).toFixed(2)+"% on investment";
 }
 
 document.querySelectorAll("input").forEach(i=>i.addEventListener("input",calculate));

@@ -110,7 +110,8 @@ function formHTML(){const i=INV;
   ${i.items.map((it,k)=>`<div class="item"><div class="ih"><span>PRODUCT ${k+1}</span><span style="display:flex;gap:8px;align-items:center"><span data-amt="${k}">₹ ${f2(lineAmt(it))}</span>${i.items.length>1?`<button class="btn sm del" data-a="rm" data-k="${k}">✕</button>`:""}</span></div>
    <div class="grid ig1" style="margin-bottom:8px">${F("i","Product / service","items."+k+".desc")}${F("i","Part no. (optional)","items."+k+".part")}</div>
    <div class="grid ig2">${F("i","HSN","items."+k+".hsn",{num:1})}${F("i","Qty","items."+k+".qty",{num:1})}${F("i","UOM","items."+k+".unit",{opts:UOM.map(u=>[u,u])})}${F("i","Unit price ₹","items."+k+".rate",{num:1})}${F("i","GST","items."+k+".gst",{opts:GST.map(g=>[g,g+"%"])})}</div></div>`).join("")}
-  <div class="grid g2" style="margin-top:6px">${F("i","Shipping & packaging (₹)","freight",{num:1,ph:"0"})}${F("i","GST on shipping","freightGst",{opts:GST.map(g=>[g,g+"%"])})}</div></div>
+  <div class="item ship"><div class="ih"><span>SHIPPING &amp; PACKAGING <small style="font-weight:500">(optional — leave 0 to hide)</small></span><span id="shipAmt">₹ ${f2(num(i.freight)*(1+num(i.freightGst)/100))}</span></div>
+   <div class="grid g2">${F("i","Charge before GST (₹)","freight",{num:1,ph:"0"})}${F("i","GST","freightGst",{opts:GST.map(g=>[g,g+"%"])})}</div></div></div>
  <div class="card"><div class="tot"><span>Total</span><span id="tot">₹ ${calc(i).total.toLocaleString("en-IN")}</span></div></div>`}
 function taxHint(){const c=calc(INV),a=st(CO.state)[1],b=st(c.pos)[1];
  if(INV.tax==="auto")return c.intra?`Auto: ${a} → ${b} is the same state, so CGST + SGST.`:`Auto: ${a} → ${b} is a different state, so IGST.`;
@@ -123,7 +124,7 @@ function fit(){const w=$("#pv"),p=w.firstElementChild;if(!p||!w.clientWidth)retu
 function render(){document.documentElement.style.setProperty("--brand",CO.color||"#1d6fb8");$("#form").innerHTML=formHTML();preview()}
 addEventListener("resize",fit);
 function toast(m){let t=$(".toast");if(!t){t=document.createElement("div");t.className="toast";document.body.appendChild(t)}t.textContent=m;clearTimeout(t._t);t._t=setTimeout(()=>t.remove(),2600)}
-function refreshNumbers(){const c=calc(INV);$("#tot").textContent="₹ "+c.total.toLocaleString("en-IN");$("#taxhint").textContent=taxHint();INV.items.forEach((it,k)=>{const a=document.querySelector(`[data-amt="${k}"]`);if(a)a.textContent="₹ "+f2(lineAmt(it))})}
+function refreshNumbers(){const c=calc(INV);$("#tot").textContent="₹ "+c.total.toLocaleString("en-IN");$("#taxhint").textContent=taxHint();INV.items.forEach((it,k)=>{const a=document.querySelector(`[data-amt="${k}"]`);if(a)a.textContent="₹ "+f2(lineAmt(it))});const s=$("#shipAmt");if(s)s.textContent="₹ "+f2(num(INV.freight)*(1+num(INV.freightGst)/100))}
 
 function onField(e){const el=e.target,f=el.dataset.f;if(!f)return;
  const sel=el.tagName==="SELECT"||el.type==="checkbox";if(e.type==="input"&&sel)return;if(e.type==="change"&&!sel)return;

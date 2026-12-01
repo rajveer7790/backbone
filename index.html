@@ -7,12 +7,13 @@
 <link rel="stylesheet" href="style.css">
 <script src="config.js"></script>
 <script src="logo.js"></script>
+<script src="profit.js"></script>
 <script src="lib/html2canvas.min.js"></script>
 <script src="lib/jspdf.umd.min.js"></script>
 </head>
 <body>
 <header class="bar">
-  <nav class="tabsnav"><a href="index.html" class="on">Tax Invoice</a><a href="calc.html">Profit Calculator</a></nav>
+  <nav class="tabsnav"><a href="index.html" class="on">Tax Invoice</a><a href="calc.html">Calculator</a></nav>
   <div class="acts">
     <button class="btn" data-a="new">New invoice</button>
     <button class="btn" data-a="print">Print</button>
@@ -25,6 +26,8 @@
   <div class="pcol"><div class="pv" id="pv"></div></div>
 </div>
 <div id="print"></div>
+<div class="dscrim" id="dscrim" data-a="cclose"></div>
+<aside class="drawer" id="drawer" aria-label="Price calculator"></aside>
 <script src="app.js"></script>
 </body>
 </html>

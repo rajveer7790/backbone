@@ -17,7 +17,7 @@ backbone-invoice/
 ## Use it
 
 - **On your computer:** double-click `index.html`.
-- **Profit calculator:** open `calc.html` (or the "Profit Calculator" tab at the top).
+- **Calculator:** open `calc.html` (or the "Calculator" tab). Each product also has a "Calculate price" button that opens it in a side panel and fills the unit price.
 - **Host it:** upload the whole folder (keep the folder structure) to any static host:
   - Netlify Drop — drag the folder onto app.netlify.com/drop
   - GitHub Pages — push the folder to a repo, enable Pages

@@ -3,12 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>GST Profit Calculator</title>
+<title>GST Calculator</title>
 <link rel="stylesheet" href="style.css">
+<script src="profit.js"></script>
 </head>
 <body>
 <header class="bar">
-  <nav class="tabsnav"><a href="index.html">Tax Invoice</a><a href="calc.html" class="on">Profit Calculator</a></nav>
+  <nav class="tabsnav"><a href="index.html">Tax Invoice</a><a href="calc.html" class="on">Calculator</a></nav>
 </header>
 
 <div class="calc">
@@ -39,45 +40,25 @@ const money=v=>v.toLocaleString("en-IN",{style:"currency",currency:"INR"});
 let itc=true;
 
 function calculate(){
-  const purchase=Number($("purchase").value);
-  const purchaseGST=Number($("purchaseGST").value)/100;
-  const saleGST=Number($("saleGST").value)/100;
-  const profitRate=Number($("profit").value)/100;
-  const expenses=Number($("expenses").value);
-
-  if([purchase,purchaseGST,saleGST,profitRate,expenses].some(v=>!Number.isFinite(v)||v<0)||purchase<=0){
+  const r=profitCalc({purchase:$("purchase").value,purchaseGST:$("purchaseGST").value,saleGST:$("saleGST").value,profit:$("profit").value,expenses:$("expenses").value,itc});
+  if(!r){
     $("error").textContent="Please enter valid positive values.";
     $("rows").innerHTML="";["fInvoice","fBase","fProfit","fPct"].forEach(i=>$(i).textContent="—");
     return;
   }
   $("error").textContent="";
-
-  const purchaseBase=purchase/(1+purchaseGST);          // purchase value excluding GST
-  const inputGST=purchase-purchaseBase;                   // GST paid on purchase
-  const inputCredit=itc?inputGST:0;                       // eligible ITC
-  const investment=purchase+expenses;                     // total cash invested
-  const actualCost=investment-inputCredit;                // effective cost after ITC
-  const requiredProfit=investment*profitRate;             // profit on total investment
-  const sellingBase=actualCost+requiredProfit;            // selling price before GST
-  const outputGST=sellingBase*saleGST;                    // GST charged to customer
-  const invoiceTotal=sellingBase+outputGST;               // final invoice amount
-  const netGST=Math.max(0,outputGST-inputCredit);         // GST payable after ITC
-  const unusedCredit=Math.max(0,inputCredit-outputGST);   // ITC left over
-  const finalProfit=invoiceTotal-investment-netGST+unusedCredit;
-  const cashProfit=invoiceTotal-investment-netGST;
-
   const rows=[
-    ["Purchase without GST",purchaseBase],["Input GST",inputGST],
-    ["Eligible ITC",inputCredit],["Total investment",investment],
-    ["Effective cost",actualCost],["Output GST",outputGST],
-    ["Net GST payable",netGST],["Unused ITC",unusedCredit],
-    ["Cash profit",cashProfit]
+    ["Purchase without GST",r.purchaseBase],["Input GST",r.inputGST],
+    ["Eligible ITC",r.inputCredit],["Total investment",r.investment],
+    ["Effective cost",r.actualCost],["Output GST",r.outputGST],
+    ["Net GST payable",r.netGST],["Unused ITC",r.unusedCredit],
+    ["Cash profit",r.cashProfit]
   ];
   $("rows").innerHTML=rows.map(([l,v])=>`<div class="rrow"><span>${l}</span><b>${money(v)}</b></div>`).join("");
-  $("fInvoice").textContent=money(invoiceTotal);
-  $("fBase").textContent=money(sellingBase);
-  $("fProfit").textContent=money(finalProfit);
-  $("fPct").textContent=(finalProfit/investment*100).toFixed(2)+"% on investment";
+  $("fInvoice").textContent=money(r.invoiceTotal);
+  $("fBase").textContent=money(r.sellingBase);
+  $("fProfit").textContent=money(r.finalProfit);
+  $("fPct").textContent=r.pct.toFixed(2)+"% on investment";
 }
 
 document.querySelectorAll("input").forEach(i=>i.addEventListener("input",calculate));

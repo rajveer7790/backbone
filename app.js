@@ -64,7 +64,9 @@ function paperHTML(inv,p){
  const taxCells=(t,g,showRate)=>c.intra?half(t).map(v=>`<td>${f2(v)}${showRate?`<span class="sm">${(g/2).toFixed(2)}%</span>`:""}</td>`).join(""):`<td>${f2(t)}${showRate?`<span class="sm">${g.toFixed(2)}%</span>`:""}</td>`;
  const rows=c.lines.map((l,i)=>`<tr><td class="c">${i+1}</td><td class="p">${E(l.it.desc)}${l.it.part?`<span class="sm">MPN: ${E(l.it.part)}</span>`:""}</td><td class="c">${E(l.it.hsn)}</td><td class="c"><b>${num(l.it.qty).toFixed(2)}</b><span class="sm">${E(l.it.unit)}</span></td><td>${f2(l.r)}</td>${taxCells(l.tax,l.g,1)}<td>${f2(l.amt)}</td></tr>`).join("")
   ||`<tr><td colspan="${6+cols.length}" class="c" style="padding:18px">${ph("Add products")}</td></tr>`;
- const shipRow=c.fr?`<tr><td class="c">${c.lines.length+1}</td><td class="p">Shipping &amp; Packaging</td><td class="c"></td><td class="c"></td><td>${f2(c.fr)}</td>${taxCells(c.ftax,c.fg,1)}<td>${f2(c.fr+c.ftax)}</td></tr>`:"";
+ const itemsTx=r2(c.lines.reduce((s,l)=>s+l.tx,0)),itemsTax=r2(c.lines.reduce((s,l)=>s+l.tax,0)),itemsAmt=r2(c.lines.reduce((s,l)=>s+l.amt,0));
+ const shipRow=c.fr?`<tr class="sub"><td></td><td colspan="2" style="text-align:right">Sub Total</td><td class="c">${c.qty.toFixed(2)}</td><td>${f2(itemsTx)}</td>${taxCells(itemsTax,0,0)}<td>${f2(itemsAmt)}</td></tr>
+  <tr class="sh"><td></td><td style="text-align:right">Shipping &amp; Packaging</td><td class="c">@${c.fg}%</td><td></td><td>${f2(c.fr)}</td>${taxCells(c.ftax,0,0)}<td>${f2(c.fr+c.ftax)}</td></tr>`:"";
  return `<div class="paper" style="--b:${p.color||"#1d6fb8"}">
  <div class="h-top"><div class="h-r"><div class="h-copy">Original</div><div class="h-t">TAX INVOICE ${E(inv.no)}</div><div class="h-d"><b>Date</b> ${dmy(inv.date)}</div>${meta?`<div class="h-d" style="font-size:11.5px">${meta}</div>`:""}</div>
   <div class="h-brand">${logo?`<img src="${logo}">`:""}${p.name?`<div class="h-bn">${E(p.name)}</div>`:""}</div></div>
@@ -107,7 +109,7 @@ function formHTML(){const i=INV;
   <label class="check"><input type="checkbox" data-r="i" data-f="shipSame" ${i.shipSame?"checked":""}>Ship to same address</label>
   ${i.shipSame?"":`<div class="grid g2" style="margin-top:10px">${F("i","Ship-to name","ship.name",{full:1})}${F("i","Ship-to address","ship.address",{area:3,full:1})}${F("i","Ship-to state","ship.state",{opts:stOpts()})}${F("i","Ship-to phone","ship.phone")}</div>`}</div>
  <div class="card"><h3>Products <button class="btn sm" data-a="add">+ Add product</button></h3>
-  ${i.items.map((it,k)=>`<div class="item"><div class="ih"><span>PRODUCT ${k+1}</span><span style="display:flex;gap:8px;align-items:center"><span data-amt="${k}">₹ ${f2(lineAmt(it))}</span>${i.items.length>1?`<button class="btn sm del" data-a="rm" data-k="${k}">✕</button>`:""}</span></div>
+  ${i.items.map((it,k)=>`<div class="item"><div class="ih"><span>PRODUCT ${k+1}</span><span style="display:flex;gap:8px;align-items:center"><button class="btn sm calcbtn" data-a="copen" data-k="${k}" title="Work out selling price">🧮 Calculate price</button><span data-amt="${k}">₹ ${f2(lineAmt(it))}</span>${i.items.length>1?`<button class="btn sm del" data-a="rm" data-k="${k}">✕</button>`:""}</span></div>
    <div class="grid ig1" style="margin-bottom:8px">${F("i","Product / service","items."+k+".desc")}${F("i","Part no. (optional)","items."+k+".part")}</div>
    <div class="grid ig2">${F("i","HSN","items."+k+".hsn",{num:1})}${F("i","Qty","items."+k+".qty",{num:1})}${F("i","UOM","items."+k+".unit",{opts:UOM.map(u=>[u,u])})}${F("i","Unit price ₹","items."+k+".rate",{num:1})}${F("i","GST","items."+k+".gst",{opts:GST.map(g=>[g,g+"%"])})}</div></div>`).join("")}
   <div class="item ship"><div class="ih"><span>SHIPPING &amp; PACKAGING <small style="font-weight:500">(optional — leave 0 to hide)</small></span><span id="shipAmt">₹ ${f2(num(i.freight)*(1+num(i.freightGst)/100))}</span></div>
@@ -137,6 +139,31 @@ function onField(e){const el=e.target,f=el.dataset.f;if(!f)return;
 addEventListener("input",onField);addEventListener("change",onField);
 addEventListener("change",e=>{const up=e.target.dataset.up;if(!up||!e.target.files[0])return;const fr=new FileReader();fr.onload=()=>{const im=new Image();im.onload=()=>{const s=Math.min(1,480/im.width,160/im.height),cv=document.createElement("canvas");cv.width=Math.round(im.width*s);cv.height=Math.round(im.height*s);cv.getContext("2d").drawImage(im,0,0,cv.width,cv.height);CO[up]=cv.toDataURL("image/png");keep(K_CO,CO);preview();toast((up==="logo"?"Logo":"Signature")+" added")};im.src=fr.result};fr.readAsDataURL(e.target.files[0])});
 
+
+/* ---------- price calculator drawer ---------- */
+let CK=-1;
+const cdef=it=>({purchase:"",purchaseGST:"18",saleGST:it.gst||"18",profit:"25",expenses:"0",itc:true});
+function cinp(lbl,f,v,wide){return `<label class="fld${wide?" full":""}"><span>${lbl}</span><input type="number" min="0" inputmode="decimal" data-cf="${f}" value="${esc(v)}"></label>`}
+function openCalc(k){
+ CK=k;const it=INV.items[k];it.calc={...cdef(it),...(it.calc||{}),saleGST:it.gst||"18"};const c=it.calc;
+ $("#drawer").innerHTML=`<div class="dh"><div><b>Calculate price</b><small>Product ${k+1}${it.desc?" · "+esc(it.desc):""}</small></div><button class="btn sm" data-a="cclose" aria-label="Close">✕</button></div>
+ <div class="grid g2">${cinp("Purchase price per unit, incl. GST (₹)","purchase",c.purchase,1)}${cinp("Purchase GST %","purchaseGST",c.purchaseGST)}${cinp("Sale GST %","saleGST",c.saleGST)}${cinp("Profit %","profit",c.profit)}${cinp("Extra expenses per unit (₹)","expenses",c.expenses)}</div>
+ <div class="fld" style="margin-top:10px"><span>ITC available?</span><div class="seg"><button class="${c.itc?"on":""}" data-a="citc" data-v="1">Yes</button><button class="${c.itc?"":"on"}" data-a="citc" data-v="0">No</button></div></div>
+ <div class="dres" id="dres"></div>`;
+ cres();$("#drawer").classList.add("open");$("#dscrim").classList.add("open");
+ setTimeout(()=>{const f=$("#drawer").querySelector('[data-cf="purchase"]');if(f&&!f.value)f.focus()},150);
+}
+function cres(){const it=INV.items[CK];if(!it)return;const r=profitCalc(it.calc);
+ $("#dres").innerHTML=r?`<div class="dbig"><span>Selling price per unit (excl. GST)</span><b>₹ ${f2(r.sellingBase)}</b></div>
+  <div class="rrow"><span>With GST (customer pays)</span><b>₹ ${f2(r.invoiceTotal)}</b></div>
+  <div class="rrow"><span>Net GST payable</span><b>₹ ${f2(r.netGST)}</b></div>
+  <div class="rrow"><span>Profit per unit</span><b>₹ ${f2(r.finalProfit)} · ${r.pct.toFixed(1)}%</b></div>
+  <button class="btn pri" style="width:100%;justify-content:center;margin-top:12px" data-a="capply">Use ₹ ${f2(r.sellingBase)} as unit price</button>`
+ :`<div class="hint">Enter the purchase price to see the selling price.</div>`}
+function closeCalc(){$("#drawer").classList.remove("open");$("#dscrim").classList.remove("open");CK=-1;keep(K_INV,INV)}
+addEventListener("input",e=>{const f=e.target.dataset.cf;if(!f||CK<0)return;INV.items[CK].calc[f]=e.target.value;cres()});
+addEventListener("keydown",e=>{if(e.key==="Escape"&&CK>=0)closeCalc()});
+
 /* ---------- actions ---------- */
 const IN_CLAUDE=!!(window.claude&&window.claude.use);
 async function saveBlob(blob,name){
@@ -159,6 +186,10 @@ addEventListener("click",e=>{const t=e.target.closest("[data-a]");if(!t)return;c
  if(a==="print"){$("#print").innerHTML=paperHTML(INV,CO);markUsed(INV.no,INV.date);setTimeout(()=>print(),50)}
  if(a==="new"){if(Date.now()-(window._nt||0)<3000){window._nt=0;markUsed(INV.no,INV.date);INV=newInv();render();toast("New invoice started")}else{window._nt=Date.now();toast("Tap New invoice again to clear this one")}}
  if(a==="tax"){INV.tax=t.dataset.v;document.querySelectorAll("[data-a=tax]").forEach(b=>b.classList.toggle("on",b===t));refreshNumbers();preview()}
+ if(a==="copen")openCalc(+t.dataset.k);
+ if(a==="cclose")closeCalc();
+ if(a==="citc"&&CK>=0){INV.items[CK].calc.itc=t.dataset.v==="1";t.parentNode.querySelectorAll("button").forEach(b=>b.classList.toggle("on",b===t));cres()}
+ if(a==="capply"&&CK>=0){const it=INV.items[CK],r=profitCalc(it.calc);if(r){it.rate=r.sellingBase.toFixed(2);if(GST.includes(String(Number(it.calc.saleGST))))it.gst=String(Number(it.calc.saleGST));closeCalc();render();toast("Unit price set to ₹ "+f2(r.sellingBase))}}
  if(a==="add"){INV.items.push(blankItem());render()}
  if(a==="rm"){INV.items.splice(+t.dataset.k,1);render()}
  if(a==="clrimg"){CO.logo="";CO.sign="";keep(K_CO,CO);preview()}

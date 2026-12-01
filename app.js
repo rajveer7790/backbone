@@ -64,7 +64,7 @@ function paperHTML(inv,p){
  const taxCells=(t,g,showRate)=>c.intra?half(t).map(v=>`<td>${f2(v)}${showRate?`<span class="sm">${(g/2).toFixed(2)}%</span>`:""}</td>`).join(""):`<td>${f2(t)}${showRate?`<span class="sm">${g.toFixed(2)}%</span>`:""}</td>`;
  const rows=c.lines.map((l,i)=>`<tr><td class="c">${i+1}</td><td class="p">${E(l.it.desc)}${l.it.part?`<span class="sm">MPN: ${E(l.it.part)}</span>`:""}</td><td class="c">${E(l.it.hsn)}</td><td class="c"><b>${num(l.it.qty).toFixed(2)}</b><span class="sm">${E(l.it.unit)}</span></td><td>${f2(l.r)}</td>${taxCells(l.tax,l.g,1)}<td>${f2(l.amt)}</td></tr>`).join("")
   ||`<tr><td colspan="${6+cols.length}" class="c" style="padding:18px">${ph("Add products")}</td></tr>`;
- const shipRow=c.fr?`<tr class="sh"><td></td><td colspan="2" style="text-align:right">Shipping &amp; Packaging</td><td class="c">@${c.fg}%</td><td>${f2(c.fr)}</td>${taxCells(c.ftax,c.fg,0)}<td>${f2(c.fr+c.ftax)}</td></tr>`:"";
+ const shipRow=c.fr?`<tr><td class="c">${c.lines.length+1}</td><td class="p">Shipping &amp; Packaging</td><td class="c"></td><td class="c"></td><td>${f2(c.fr)}</td>${taxCells(c.ftax,c.fg,1)}<td>${f2(c.fr+c.ftax)}</td></tr>`:"";
  return `<div class="paper" style="--b:${p.color||"#1d6fb8"}">
  <div class="h-top"><div class="h-r"><div class="h-copy">Original</div><div class="h-t">TAX INVOICE ${E(inv.no)}</div><div class="h-d"><b>Date</b> ${dmy(inv.date)}</div>${meta?`<div class="h-d" style="font-size:11.5px">${meta}</div>`:""}</div>
   <div class="h-brand">${logo?`<img src="${logo}">`:""}${p.name?`<div class="h-bn">${E(p.name)}</div>`:""}</div></div>

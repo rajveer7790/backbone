@@ -17,6 +17,7 @@ backbone-invoice/
 ## Use it
 
 - **On your computer:** double-click `index.html`.
+- **Profit calculator:** open `calc.html` (or the "Profit Calculator" tab at the top).
 - **Host it:** upload the whole folder (keep the folder structure) to any static host:
   - Netlify Drop — drag the folder onto app.netlify.com/drop
   - GitHub Pages — push the folder to a repo, enable Pages

@@ -64,9 +64,7 @@ function paperHTML(inv,p){
  const taxCells=(t,g,showRate)=>c.intra?half(t).map(v=>`<td>${f2(v)}${showRate?`<span class="sm">${(g/2).toFixed(2)}%</span>`:""}</td>`).join(""):`<td>${f2(t)}${showRate?`<span class="sm">${g.toFixed(2)}%</span>`:""}</td>`;
  const rows=c.lines.map((l,i)=>`<tr><td class="c">${i+1}</td><td class="p">${E(l.it.desc)}${l.it.part?`<span class="sm">MPN: ${E(l.it.part)}</span>`:""}</td><td class="c">${E(l.it.hsn)}</td><td class="c"><b>${num(l.it.qty).toFixed(2)}</b><span class="sm">${E(l.it.unit)}</span></td><td>${f2(l.r)}</td>${taxCells(l.tax,l.g,1)}<td>${f2(l.amt)}</td></tr>`).join("")
   ||`<tr><td colspan="${6+cols.length}" class="c" style="padding:18px">${ph("Add products")}</td></tr>`;
- const itemsTx=r2(c.lines.reduce((s,l)=>s+l.tx,0)),itemsTax=r2(c.lines.reduce((s,l)=>s+l.tax,0)),itemsAmt=r2(c.lines.reduce((s,l)=>s+l.amt,0));
- const shipRow=c.fr?`<tr class="sub"><td></td><td colspan="2" style="text-align:right">Sub Total</td><td class="c">${c.qty.toFixed(2)}</td><td>${f2(itemsTx)}</td>${taxCells(itemsTax,0,0)}<td>${f2(itemsAmt)}</td></tr>
-  <tr class="sh"><td></td><td style="text-align:right">Shipping &amp; Packaging</td><td class="c">@${c.fg}%</td><td></td><td>${f2(c.fr)}</td>${taxCells(c.ftax,0,0)}<td>${f2(c.fr+c.ftax)}</td></tr>`:"";
+ const shipRow=c.fr?`<tr class="sh"><td></td><td style="text-align:right">Shipping &amp; Packaging</td><td class="c">@${c.fg}%</td><td></td><td>${f2(c.fr)}</td>${taxCells(c.ftax,0,0)}<td>${f2(c.fr+c.ftax)}</td></tr>`:"";
  return `<div class="paper" style="--b:${p.color||"#1d6fb8"}">
  <div class="h-top"><div class="h-r"><div class="h-copy">Original</div><div class="h-t">TAX INVOICE ${E(inv.no)}</div><div class="h-d"><b>Date</b> ${dmy(inv.date)}</div>${meta?`<div class="h-d" style="font-size:11.5px">${meta}</div>`:""}</div>
   <div class="h-brand">${logo?`<img src="${logo}">`:""}${p.name?`<div class="h-bn">${E(p.name)}</div>`:""}</div></div>
@@ -82,7 +80,7 @@ function paperHTML(inv,p){
  <tbody>${rows}${shipRow}<tr class="tt"><td></td><td colspan="2" style="text-align:center">TOTAL</td><td class="c">${c.qty.toFixed(2)}</td><td>${f2(c.taxable)}</td>${taxCells(c.tax,0,0)}<td>${f2(c.gross)}</td></tr></tbody></table>
  <div class="h-sum"><div class="h-words">Total: ₹ ${E(words(c.total))}</div>
   <div class="h-kv"><b>Total before tax</b><span>₹ ${f2(c.taxable)}</span><b>Total tax amount</b><span>${f2(c.tax)}</span><b>Rounded off</b><span>${c.round<0?"(-) ":c.round>0?"(+) ":""}${f2(Math.abs(c.round))}</span><b class="big">Total amount</b><span class="big">₹ ${c.total.toLocaleString("en-IN")}</span></div></div>
- <div class="h-sign"><div class="s"><div>For ${E(p.name||"")}</div>${p.sign?`<img src="${p.sign}">`:`<div style="height:46px"></div>`}<div class="lb">AUTHORIZED SIGNATORY</div></div></div>
+ <div class="h-sign"><div class="s"><div>For ${E(p.name||"")}</div>${p.sign?`<img src="${p.sign}">`:`<div style="height:40px"></div>`}<div class="lb">AUTHORIZED SIGNATORY</div></div></div>
  <div class="h-note"><b>Note:</b><br>Declaration: We declare that this invoice shows the actual price of the goods described &amp; that all particulars are true &amp; correct.</div>
  </div>`;
 }
@@ -122,7 +120,7 @@ function taxHint(){const c=calc(INV),a=st(CO.state)[1],b=st(c.pos)[1];
 /* ---------- render ---------- */
 let raf=0;
 function preview(){keep(K_INV,INV);cancelAnimationFrame(raf);raf=requestAnimationFrame(()=>{$("#pv").innerHTML=paperHTML(INV,CO);fit()})}
-function fit(){const w=$("#pv"),p=w.firstElementChild;if(!p||!w.clientWidth)return;const s=Math.min(1,w.clientWidth/794);p.style.transform=`scale(${s})`;w.style.height=Math.ceil(p.offsetHeight*s)+"px"}
+function fit(){const w=$("#pv"),p=w&&w.firstElementChild;if(!p||!w.clientWidth)return;const s=Math.min(1,w.clientWidth/794);p.style.transform=`scale(${s})`;w.style.height=Math.ceil(p.offsetHeight*s)+"px"}
 function render(){document.documentElement.style.setProperty("--brand",CO.color||"#1d6fb8");$("#form").innerHTML=formHTML();preview()}
 addEventListener("resize",fit);
 function toast(m){let t=$(".toast");if(!t){t=document.createElement("div");t.className="toast";document.body.appendChild(t)}t.textContent=m;clearTimeout(t._t);t._t=setTimeout(()=>t.remove(),2600)}

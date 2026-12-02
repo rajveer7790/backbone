@@ -169,7 +169,7 @@ async function saveBlob(blob,name){
  const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),4000);
 }
 const COPY_KEY="ti-copies";
-const copyList=()=>($("#copies")&&$("#copies").value==="orig")?["Original"]:["Original","Duplicate"];
+const copyList=()=>{const v=$("#copies")?$("#copies").value:"both";return v==="orig"?["Original"]:v==="dup"?["Duplicate"]:["Original","Duplicate"]};
 async function downloadPDF(){
  if(!window.jspdf||!window.html2canvas)return toast("PDF library missing — keep the lib folder next to index.html");
  toast("Making PDF…");
@@ -182,7 +182,7 @@ async function downloadPDF(){
    const cv=await html2canvas(host.firstElementChild,{scale:2,backgroundColor:"#fff",logging:false,useCORS:true}),pageH=Math.floor(cv.width*297/210);
    for(let y=0,first=true;y<cv.height;y+=pageH,first=false){const h=Math.min(pageH,cv.height-y);if(!first&&h<60)break;const pc=document.createElement("canvas");pc.width=cv.width;pc.height=pageH;const x=pc.getContext("2d");x.fillStyle="#fff";x.fillRect(0,0,pc.width,pc.height);x.drawImage(cv,0,y,cv.width,h,0,0,cv.width,h);if(!firstPage)doc.addPage();firstPage=false;doc.addImage(pc.toDataURL("image/jpeg",.93),"JPEG",0,0,210,297)}
   }
-  await saveBlob(doc.output("blob"),(INV.no||"invoice").replace(/[\/\\\s]+/g,"-")+(copies.length>1?"":"-original")+".pdf");markUsed(INV.no,INV.date);
+  await saveBlob(doc.output("blob"),(INV.no||"invoice").replace(/[\/\\\s]+/g,"-")+(copies.length>1?"":"-"+copies[0].toLowerCase())+".pdf");markUsed(INV.no,INV.date);
  }catch(e){console.error(e);toast("Couldn't make the PDF — try Print → Save as PDF")}finally{host.remove()}
 }
 addEventListener("click",e=>{const t=e.target.closest("[data-a]");if(!t)return;const a=t.dataset.a;
@@ -200,6 +200,6 @@ addEventListener("click",e=>{const t=e.target.closest("[data-a]");if(!t)return;c
  if(a==="tab"){TAB=t.dataset.v;$("#wrap").className="wrap t-"+TAB;document.querySelectorAll("[data-a=tab]").forEach(b=>b.classList.toggle("on",b===t));fit()}
 });
 if(IN_CLAUDE){const pb=document.querySelector("[data-a=print]");if(pb)pb.remove()}
-{const s=$("#copies");if(s){s.value=load(COPY_KEY,"both")==="orig"?"orig":"both";s.addEventListener("change",()=>keep(COPY_KEY,s.value))}}
+{const s=$("#copies");if(s){s.value=["orig","dup"].includes(load(COPY_KEY,"both"))?load(COPY_KEY,"both"):"both";s.addEventListener("change",()=>keep(COPY_KEY,s.value))}}
 render();
 if(document.fonts)document.fonts.ready.then(fit);

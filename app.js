@@ -52,7 +52,7 @@ function calc(inv){
 }
 
 /* ---------- invoice paper ---------- */
-function paperHTML(inv,p){
+function paperHTML(inv,p,copy="Original"){
  const c=calc(inv),E=esc,ph=t=>`<span class="i-ph">${t}</span>`,logo=p.logo||window.LOGO||"";
  const ln=(ic,t,cls="")=>t?`<div class="h-ln ${cls}">${ic?IC[ic]:""}<span class="t">${t}</span></div>`:"";
  const addr=[p.address,[p.city,st(p.state)[1]&&`${st(p.state)[1]} (${st(p.state)[2]} - ${p.state})`].filter(Boolean).join(", ")+(p.pincode?`, PIN ${p.pincode}`:"")].filter(Boolean).join(",\n");
@@ -66,7 +66,7 @@ function paperHTML(inv,p){
   ||`<tr><td colspan="${6+cols.length}" class="c" style="padding:18px">${ph("Add products")}</td></tr>`;
  const shipRow=c.fr?`<tr class="sh"><td></td><td style="text-align:right">Shipping &amp; Packaging</td><td class="c">@${c.fg}%</td><td></td><td>${f2(c.fr)}</td>${taxCells(c.ftax,0,0)}<td>${f2(c.fr+c.ftax)}</td></tr>`:"";
  return `<div class="paper" style="--b:${p.color||"#1d6fb8"}">
- <div class="h-top"><div class="h-r"><div class="h-copy">Original</div><div class="h-t">TAX INVOICE ${E(inv.no)}</div><div class="h-d"><b>Date</b> ${dmy(inv.date)}</div>${meta?`<div class="h-d" style="font-size:11.5px">${meta}</div>`:""}</div>
+ <div class="h-top"><div class="h-r"><div class="h-copy">${E(copy)}</div><div class="h-t">TAX INVOICE ${E(inv.no)}</div><div class="h-d"><b>Date</b> ${dmy(inv.date)}</div>${meta?`<div class="h-d" style="font-size:11.5px">${meta}</div>`:""}</div>
   <div class="h-brand">${logo?`<img src="${logo}">`:""}${p.name?`<div class="h-bn">${E(p.name)}</div>`:""}</div></div>
  <div class="h-rule"></div>
  <div class="h-cols">
@@ -168,20 +168,26 @@ async function saveBlob(blob,name){
  if(IN_CLAUDE){const dl=await claude.use("downloads").catch(()=>null);if(dl){try{await dl.save({filename:name,data:blob});toast("PDF saved")}catch(e){if(!(e&&e.code==="declined"))toast("Couldn't save the file")}return}}
  const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),4000);
 }
+const COPY_KEY="ti-copies";
+const copyList=()=>($("#copies")&&$("#copies").value==="orig")?["Original"]:["Original","Duplicate"];
 async function downloadPDF(){
  if(!window.jspdf||!window.html2canvas)return toast("PDF library missing — keep the lib folder next to index.html");
  toast("Making PDF…");
- const host=document.createElement("div");host.style.cssText="position:fixed;left:-12000px;top:0;width:794px";host.innerHTML=paperHTML(INV,CO);document.body.appendChild(host);
+ const host=document.createElement("div");host.style.cssText="position:fixed;left:-12000px;top:0;width:794px";document.body.appendChild(host);const copies=copyList();
  try{if(document.fonts)await document.fonts.ready;await Promise.all([...host.querySelectorAll("img")].map(im=>im.complete?0:new Promise(r=>im.onload=im.onerror=r)));
-  const cv=await html2canvas(host.firstElementChild,{scale:2,backgroundColor:"#fff",logging:false,useCORS:true});
-  const doc=new window.jspdf.jsPDF({unit:"mm",format:"a4",compress:true}),pageH=Math.floor(cv.width*297/210);
-  for(let y=0,first=true;y<cv.height;y+=pageH,first=false){const h=Math.min(pageH,cv.height-y);if(!first&&h<60)break;const pc=document.createElement("canvas");pc.width=cv.width;pc.height=pageH;const x=pc.getContext("2d");x.fillStyle="#fff";x.fillRect(0,0,pc.width,pc.height);x.drawImage(cv,0,y,cv.width,h,0,0,cv.width,h);if(!first)doc.addPage();doc.addImage(pc.toDataURL("image/jpeg",.93),"JPEG",0,0,210,297)}
-  await saveBlob(doc.output("blob"),(INV.no||"invoice").replace(/[\/\\\s]+/g,"-")+".pdf");markUsed(INV.no,INV.date);
+  const doc=new window.jspdf.jsPDF({unit:"mm",format:"a4",compress:true});let firstPage=true;
+  for(const copy of copies){
+   host.innerHTML=paperHTML(INV,CO,copy);
+   await Promise.all([...host.querySelectorAll("img")].map(im=>im.complete?0:new Promise(r=>im.onload=im.onerror=r)));
+   const cv=await html2canvas(host.firstElementChild,{scale:2,backgroundColor:"#fff",logging:false,useCORS:true}),pageH=Math.floor(cv.width*297/210);
+   for(let y=0,first=true;y<cv.height;y+=pageH,first=false){const h=Math.min(pageH,cv.height-y);if(!first&&h<60)break;const pc=document.createElement("canvas");pc.width=cv.width;pc.height=pageH;const x=pc.getContext("2d");x.fillStyle="#fff";x.fillRect(0,0,pc.width,pc.height);x.drawImage(cv,0,y,cv.width,h,0,0,cv.width,h);if(!firstPage)doc.addPage();firstPage=false;doc.addImage(pc.toDataURL("image/jpeg",.93),"JPEG",0,0,210,297)}
+  }
+  await saveBlob(doc.output("blob"),(INV.no||"invoice").replace(/[\/\\\s]+/g,"-")+(copies.length>1?"":"-original")+".pdf");markUsed(INV.no,INV.date);
  }catch(e){console.error(e);toast("Couldn't make the PDF — try Print → Save as PDF")}finally{host.remove()}
 }
 addEventListener("click",e=>{const t=e.target.closest("[data-a]");if(!t)return;const a=t.dataset.a;
  if(a==="pdf")downloadPDF();
- if(a==="print"){$("#print").innerHTML=paperHTML(INV,CO);markUsed(INV.no,INV.date);setTimeout(()=>print(),50)}
+ if(a==="print"){$("#print").innerHTML=copyList().map(c=>paperHTML(INV,CO,c)).join("");markUsed(INV.no,INV.date);setTimeout(()=>print(),50)}
  if(a==="new"){if(Date.now()-(window._nt||0)<3000){window._nt=0;markUsed(INV.no,INV.date);INV=newInv();render();toast("New invoice started")}else{window._nt=Date.now();toast("Tap New invoice again to clear this one")}}
  if(a==="tax"){INV.tax=t.dataset.v;document.querySelectorAll("[data-a=tax]").forEach(b=>b.classList.toggle("on",b===t));refreshNumbers();preview()}
  if(a==="copen")openCalc(+t.dataset.k);
@@ -194,5 +200,6 @@ addEventListener("click",e=>{const t=e.target.closest("[data-a]");if(!t)return;c
  if(a==="tab"){TAB=t.dataset.v;$("#wrap").className="wrap t-"+TAB;document.querySelectorAll("[data-a=tab]").forEach(b=>b.classList.toggle("on",b===t));fit()}
 });
 if(IN_CLAUDE){const pb=document.querySelector("[data-a=print]");if(pb)pb.remove()}
+{const s=$("#copies");if(s){s.value=load(COPY_KEY,"both")==="orig"?"orig":"both";s.addEventListener("change",()=>keep(COPY_KEY,s.value))}}
 render();
 if(document.fonts)document.fonts.ready.then(fit);

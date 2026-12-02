@@ -30,7 +30,7 @@ backbone-invoice/
    - **Auto** — IGST if the buyer's state differs from yours, CGST + SGST if same.
    - **IGST only** — forces one IGST column.
    - **CGST + SGST** — forces two columns (half each).
-3. **Download PDF** or **Print** (Print → "Save as PDF" also works).
+3. Choose **Original + Duplicate (2 pages)** or **Original only (1 page)**, then **Download PDF** or **Print**.
 4. **New invoice** clears the form and moves to the next number.
 
 The table only has as many rows as products you add. Shipping appears only if you enter an amount.

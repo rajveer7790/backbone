@@ -40,7 +40,7 @@
     </div>
     <div class="toolbar">
       <input class="search" id="q" placeholder="Search bill no. or product…">
-      <div class="seg" id="filt"><button class="on" data-f="all">All</button><button data-f="Not received">Not received</button><button data-f="Part received">Part</button><button data-f="Unverified">Unverified</button><button data-f="Received">Received</button></div>
+      <div class="seg" id="filt"><button class="on" data-f="all">All</button><button data-f="Not received">Not received</button><button data-f="Part received">Part</button><button data-f="Received">Received</button></div>
     </div>
     <div class="card tbl" id="list"><div class="hint">Loading…</div></div>
   </div>
@@ -67,6 +67,7 @@ function showSetup(on){$("#setup").hidden=!on;$("#main").hidden=on;const c=Track
 
 async function load(){try{const d=await Tracker.call("list");ROWS=d.rows;links();draw()}catch(e){$("#list").innerHTML=`<div class="err">${esc(e.message)}</div>`}}
 
+function billSt(rs){const s=rs.reduce((a,r)=>a+n(r.sell),0),p=rs.reduce((a,r)=>a+n(r.paid),0);return{s,p,st:p>=s-0.005&&s>0?"Received":p>0?"Part received":"Not received"}}
 function bills(){const m=new Map();ROWS.forEach(r=>{const k=r.bill||"(no bill no.)";if(!m.has(k))m.set(k,[]);m.get(k).push(r)});return[...m.entries()]}
 function draw(){
  let sales=0,paid=0,profit=0,missing=0,pend=0;
@@ -75,13 +76,13 @@ function draw(){
  $("#tSales").textContent=money(sales);$("#tPaid").textContent=money(paid);$("#tPend").textContent=money(pend);
  $("#tProfit").textContent=money(profit);$("#tProfitNote").textContent=missing?`${missing} row${missing>1?"s":""} missing buy amount`:"All rows complete";
  const q=$("#q").value.trim().toLowerCase();
- const list=bills().filter(([b,rs])=>(FILT==="all"||(rs[0].status||"Unverified")===FILT)&&(!q||b.toLowerCase().includes(q)||rs.some(r=>r.product.toLowerCase().includes(q))));
+ const list=bills().filter(([b,rs])=>(FILT==="all"||billSt(rs).st===FILT)&&(!q||b.toLowerCase().includes(q)||rs.some(r=>r.product.toLowerCase().includes(q))));
  if(!ROWS.length){$("#list").innerHTML=`<div class="empty">No records yet. Use <b>Save to tracker</b> on the invoice page, or <b>+ Add row</b>.</div>`;return}
  if(!list.length){$("#list").innerHTML=`<div class="empty">Nothing matches.</div>`;return}
  const cell=(v,warn)=>isNum(v)?money(v):(warn?'<span class="miss">add</span>':"—");
  $("#list").innerHTML=`<table class="trt"><thead><tr><th class="l">Product</th><th>Qty</th><th class="l">Platform</th><th>Buy (incl. GST)</th><th>Input GST</th><th>Selling (incl. GST)</th><th>Output GST</th><th>Profit</th><th>Paid</th></tr></thead><tbody>`+
- list.map(([b,rs])=>{const s=rs.reduce((a,r)=>a+n(r.sell),0),p=rs.reduce((a,r)=>a+n(r.paid),0),st=rs[0].status||"Unverified",cls=st.toLowerCase().replace(/\s+/g,"-");
-  return `<tr class="bh"><td colspan="9"><div class="bhw"><b>${esc(b)}</b><span class="muted">${dmy(rs[0].date)}</span><span class="pill ${cls}">${esc(st)}</span><span class="sp"></span><span>Bill ${money(s)} · Paid ${money(p)}</span><button class="btn sm" data-a="addto" data-b="${esc(b)}">+ Row</button></div></td></tr>`+
+ list.map(([b,rs])=>{const{s,p,st}=billSt(rs),cls=st.toLowerCase().replace(/\s+/g,"-"),yes=st==="Received";
+  return `<tr class="bh"><td colspan="9"><div class="bhw"><b>${esc(b)}</b><span class="muted">${dmy(rs[0].date)}</span><span class="pill ${cls}">${esc(st)}</span><span class="sp"></span><span>Bill ${money(s)}${st==="Part received"?` · Paid ${money(p)}`:""}</span><span class="payl">Payment received</span><div class="seg yn"><button class="${yes?"":"on no"}" data-a="pay" data-b="${esc(b)}" data-v="0">No</button><button class="${yes?"on yes":""}" data-a="pay" data-b="${esc(b)}" data-v="1">Yes</button></div><button class="btn sm" data-a="addto" data-b="${esc(b)}">+ Row</button></div></td></tr>`+
   rs.map(r=>{const adj=/round-off|shipping/i.test(r.product);return `<tr class="rw" data-a="edit" data-id="${esc(r.id)}"><td class="l">${esc(r.product)}</td><td>${esc(r.qty)}</td><td class="l">${esc(r.platform)||'<span class="muted">—</span>'}</td><td>${cell(r.buy,!adj)}</td><td>${cell(r.itc,!adj)}</td><td>${cell(r.sell)}</td><td>${cell(r.outGst)}</td><td class="${n(r.profit)<0?"neg":""}">${isNum(r.profit)?money(r.profit):"—"}</td><td>${isNum(r.paid)?money(r.paid):""}</td></tr>`}).join("")}).join("")+`</tbody></table>`;
 }
 
@@ -90,7 +91,7 @@ function openEdit(r){EDIT=r;DELARM=0;const isNew=!r.id;
  $("#drawer").innerHTML=`<div class="dh"><div><b>${isNew?"Add row":"Edit row"}</b><small>${esc(r.bill||"")}</small></div><button class="btn sm" data-a="close">✕</button></div>
  <div class="grid g2">${fld("Bill no.","bill",r.bill)}${fld("Bill date","date",r.date,{type:"date"})}${fld("Product","product",r.product,{full:1})}${fld("Qty","qty",r.qty,{num:1})}${fld("Buying platform","platform",r.platform,{ph:"Amazon, Robu…"})}
  ${fld("Buy amount, all units (incl. GST)","buy",r.buy,{num:1})}${fld("Input GST (blank = 18% of buy, 0 if none)","itc",r.itc,{num:1})}${fld("Selling amount (incl. GST)","sell",r.sell,{num:1})}${fld("Output GST","outGst",r.outGst,{num:1})}
- ${fld("Payment received (enter once per bill)","paid",r.paid,{num:1,full:1,ph:"Blank = not verified"})}</div>
+ ${fld("Payment amount (only for part payments — use the Yes/No switch otherwise)","paid",r.paid,{num:1,full:1,ph:"Blank = not received"})}</div>
  <div style="display:flex;gap:8px;margin-top:14px"><button class="btn pri" data-a="save" style="flex:1;justify-content:center">${isNew?"Add":"Save"}</button>${isNew?"":`<button class="btn del" data-a="del">Delete</button>`}</div>`;
  $("#drawer").classList.add("open");$("#dscrim").classList.add("open")}
 function closeEdit(){$("#drawer").classList.remove("open");$("#dscrim").classList.remove("open");EDIT=null}
@@ -109,6 +110,12 @@ addEventListener("click",async e=>{const t=e.target.closest("[data-a]");if(!t)re
  if(a==="addto"){const r=ROWS.find(x=>x.bill===t.dataset.b)||{};openEdit({bill:t.dataset.b,date:r.date||today()})}
  if(a==="edit"){const r=ROWS.find(x=>x.id===t.dataset.id);if(r)openEdit({...r})}
  if(a==="close")closeEdit();
+ if(a==="pay"){const b=t.dataset.b,yes=t.dataset.v==="1",rs=ROWS.filter(r=>(r.bill||"(no bill no.)")===b);if(!rs.length)return;
+  const{s,st}=billSt(rs);if((st==="Received")===yes)return;
+  const want=rs.map((r,i)=>yes&&i===0?Math.round(s*100)/100:"");const todo=rs.map((r,i)=>[r,want[i]]).filter(([r,w])=>String(r.paid??"")!==String(w));
+  todo.forEach(([r,w])=>r.paid=w);draw();t.closest(".seg").querySelectorAll("button").forEach(x=>x.disabled=true);
+  try{let d;for(const[r,w]of todo)d=await Tracker.call("update",{id:r.id,row:{...r,paid:w}});if(d)ROWS=d.rows;draw();toast(b+(yes?": payment received":": marked not received"))}
+  catch(err){toast(err.message);load()}}
  if(a==="save"&&EDIT){const d=formData();if(!d.bill||!d.product)return toast("Bill no. and product are required");
   if(d.itc===""&&d.buy!==""&&isFinite(+d.buy)&&!/shipping/i.test(d.product))d.itc=String(Math.round(d.buy*18/118*100)/100); /* all purchases are 18% GST, incl. in buy */
   if(EDIT.id)act("update",{id:EDIT.id,row:d},"Saved",t);else act("add",{rows:[d]},"Row added",t)}

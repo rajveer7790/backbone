@@ -62,11 +62,10 @@ function lastDataRow(sh) {
 // Same as the website calculator: profit = selling − buy − output GST + input credit
 // (blank input GST = 18% GST included in the buy amount, i.e. buy × 18/118; type 0 if no credit)
 function profitF(r) { return '=IF(OR(A' + r + '="",COUNT(F' + r + ',H' + r + ',I' + r + ')<3),"",ROUND(H' + r + '-F' + r + '-I' + r + '+IF(G' + r + '="",F' + r + '*18/118,G' + r + '),2))'; }
-function statusF(r) {
+function statusF(r) {   // blank payment = Not received (the website's Yes/No switch fills the amount)
   const A = 'A' + r;
-  return '=IF(' + A + '="","",IF(COUNTIFS($A$6:$A,' + A + ',$K$6:$K,"<>")=0,"Unverified",' +
-    'IF(ROUND(SUMIF($A$6:$A,' + A + ',$K$6:$K),2)>=ROUND(SUMIF($A$6:$A,' + A + ',$H$6:$H),2),"Received",' +
-    'IF(SUMIF($A$6:$A,' + A + ',$K$6:$K)>0,"Part received","Not received"))))';
+  return '=IF(' + A + '="","",IF(AND(SUMIF($A$6:$A,' + A + ',$H$6:$H)>0,ROUND(SUMIF($A$6:$A,' + A + ',$K$6:$K),2)>=ROUND(SUMIF($A$6:$A,' + A + ',$H$6:$H),2)),"Received",' +
+    'IF(SUMIF($A$6:$A,' + A + ',$K$6:$K)>0,"Part received","Not received")))';
 }
 function newId() { return Utilities.getUuid().slice(0, 8); }
 function num(v) { return (v === '' || v === null || v === undefined || isNaN(Number(v))) ? '' : Number(v); }

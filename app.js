@@ -167,10 +167,14 @@ addEventListener("keydown",e=>{if(e.key==="Escape"&&CK>=0)closeCalc()});
 async function saveToTracker(btn){
  if(!window.Tracker||!Tracker.ready())return toast("Set up the tracker first: open the Tracker tab");
  if(!INV.buyer.name.trim()||!calc(INV).lines.length)return toast("Add the customer and at least one product first");
- const c=calc(INV),rows=c.lines.map(l=>{const it=l.it,r={date:INV.date,product:it.desc.trim(),qty:num(it.qty),sell:r2(l.amt),outGst:r2(l.tax)};
-  const pc=it.calc&&window.profitCalc&&profitCalc(it.calc);if(pc){r.buy=r2(pc.purchase*l.q);r.itc=r2(pc.inputCredit*l.q)}return r});
- if(c.fr)rows.push({date:INV.date,product:"Shipping & Packaging",sell:r2(c.fr+c.ftax),outGst:r2(c.ftax)});
- if(c.round)rows.push({date:INV.date,product:"Invoice round-off adjustment",buy:0,itc:0,sell:c.round,outGst:0});
+ const c=calc(INV);let exp=0;
+ const rows=c.lines.map(l=>{const it=l.it,r={date:INV.date,product:it.desc.trim(),qty:num(it.qty),sell:r2(l.amt),outGst:r2(l.tax)};
+  const pc=it.calc&&window.profitCalc&&profitCalc(it.calc);
+  if(pc){r.buy=r2(pc.purchase*l.q);r.itc=r2(pc.inputCredit*l.q);exp+=pc.expenses*l.q}return r});
+ /* one packing row per bill, under its products: what the customer paid for it, and the extra
+    expenses from the calculator as its cost — so the bill's profit equals the calculator's profit */
+ if(c.fr||exp>0){const sr={date:INV.date,product:"Shipping & Packaging",sell:r2(c.fr+c.ftax),outGst:r2(c.ftax)};
+  if(exp>0){sr.buy=r2(exp);sr.itc=0}else{sr.buyDefault=0;sr.itcDefault=0}rows.push(sr)}
  btn.disabled=true;toast("Saving to Google Sheet…");
  try{await Tracker.call("syncBill",{bill:INV.no.trim(),rows});toast("Saved "+INV.no+" to tracker ("+rows.length+" rows)")}catch(e){toast(e.message)}finally{btn.disabled=false}
 }

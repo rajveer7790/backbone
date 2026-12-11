@@ -73,7 +73,7 @@ function draw(){
  ROWS.forEach(r=>{sales+=n(r.sell);paid+=n(r.paid);if(isNum(r.profit))profit+=Number(r.profit);else if(r.bill)missing++});
  bills().forEach(([b,rs])=>{const s=rs.reduce((a,r)=>a+n(r.sell),0),p=rs.reduce((a,r)=>a+n(r.paid),0);if(p<s-0.005)pend+=s-p});
  $("#tSales").textContent=money(sales);$("#tPaid").textContent=money(paid);$("#tPend").textContent=money(pend);
- $("#tProfit").textContent=money(profit);$("#tProfitNote").textContent=missing?`${missing} row${missing>1?"s":""} missing buy amount / input GST`:"All rows complete";
+ $("#tProfit").textContent=money(profit);$("#tProfitNote").textContent=missing?`${missing} row${missing>1?"s":""} missing buy amount`:"All rows complete";
  const q=$("#q").value.trim().toLowerCase();
  const list=bills().filter(([b,rs])=>(FILT==="all"||(rs[0].status||"Unverified")===FILT)&&(!q||b.toLowerCase().includes(q)||rs.some(r=>r.product.toLowerCase().includes(q))));
  if(!ROWS.length){$("#list").innerHTML=`<div class="empty">No records yet. Use <b>Save to tracker</b> on the invoice page, or <b>+ Add row</b>.</div>`;return}

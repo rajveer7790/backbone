@@ -59,7 +59,8 @@ function lastDataRow(sh) {
   for (let i = v.length - 1; i >= 0; i--) if (String(v[i][0]).trim() || String(v[i][2]).trim()) return FIRST + i;
   return FIRST - 1;
 }
-function profitF(r) { return '=IF(OR(A' + r + '="",COUNT(F' + r + ':I' + r + ')<4),"",ROUND(H' + r + '-F' + r + '-I' + r + '+G' + r + ',2))'; }
+// Same as the website calculator: profit = selling − buy − output GST + input credit (blank input GST = no credit)
+function profitF(r) { return '=IF(OR(A' + r + '="",COUNT(F' + r + ',H' + r + ',I' + r + ')<3),"",ROUND(H' + r + '-F' + r + '-I' + r + '+N(G' + r + '),2))'; }
 function statusF(r) {
   const A = 'A' + r;
   return '=IF(' + A + '="","",IF(COUNTIFS($A$6:$A,' + A + ',$K$6:$K,"<>")=0,"Unverified",' +
@@ -88,7 +89,7 @@ function ensureSetup(sh) {
   }
   sh.getRange('C3').setFormula('=SUM(H6:H)');
   sh.getRange('G3').setFormula('=SUM(K6:K)');
-  sh.getRange('K3').setFormula('=IF(OR(COUNTA(A6:A)=0,COUNT(J6:J)<COUNTA(A6:A)),"",SUM(J6:J))');
+  sh.getRange('K3').setFormula('=SUM(J6:J)');
   sh.hideColumns(13);
 }
 
@@ -111,8 +112,9 @@ function writeRow(sh, r, d) {
   sh.getRange(r, 11).setValue(num(d.paid));
 }
 
-function addRow(sh, d) {
-  const r = lastDataRow(sh) + 1;
+function addRow(sh, d, at) {
+  let r = lastDataRow(sh) + 1;
+  if (at && at < r) { sh.insertRowBefore(at); r = at; }        // keep a bill's rows together
   if (r > sh.getMaxRows()) sh.insertRowsAfter(sh.getMaxRows(), 1);
   if (r > FIRST) sh.getRange(FIRST, 1, 1, NCOL).copyTo(sh.getRange(r, 1, 1, NCOL), { formatOnly: true });
   writeRow(sh, r, d);
@@ -140,17 +142,30 @@ function deleteRows(sh, ids) {
 }
 
 /* From the invoice page: update this bill's rows (matched by product name) or add new ones.
-   Buy amount, input GST, platform and payment you typed in the sheet are kept. */
+   - Buy amount / input GST from the calculator replace the old values; without the calculator,
+     what you typed in the sheet is kept. Platform and payment are always kept.
+   - New products go inside the bill's block, above its "Shipping & Packaging" row.
+   - Old "Invoice round-off adjustment" rows of this bill are removed. */
+const SHIP = 'shipping & packaging';
 function syncBill(sh, bill, rows) {
   if (!bill) throw new Error('Bill number missing');
-  const cur = listRows(sh).filter(x => x.bill === bill);
+  const key = s => String(s || '').trim().toLowerCase();
+  deleteRows(sh, listRows(sh).filter(x => x.bill === bill && /round-off/i.test(x.product)).map(x => x.id));
   rows.forEach(d => {
-    const hit = cur.find(x => x.product.trim().toLowerCase() === String(d.product || '').trim().toLowerCase());
-    if (!hit) { addRow(sh, Object.assign({}, d, { bill: bill })); return; }
-    const keep = k => (hit[k] !== '' && hit[k] !== null) ? hit[k] : (d[k] !== undefined ? d[k] : '');
-    updateRow(sh, hit.id, {
-      bill: bill, date: d.date || hit.date, product: hit.product, qty: d.qty, platform: keep('platform'),
-      buy: keep('buy'), itc: keep('itc'), sell: d.sell, outGst: d.outGst, paid: hit.paid
-    });
+    const cur = listRows(sh).filter(x => x.bill === bill);
+    const hit = cur.find(x => key(x.product) === key(d.product));
+    const pick = k => (d[k] !== undefined && d[k] !== '') ? d[k]
+      : (hit && hit[k] !== '' && hit[k] !== null) ? hit[k]
+      : (d[k + 'Default'] !== undefined ? d[k + 'Default'] : '');
+    const row = { bill: bill, date: d.date || (hit && hit.date) || '', product: hit ? hit.product : d.product, qty: d.qty,
+      platform: hit ? hit.platform : (d.platform || ''), buy: pick('buy'), itc: pick('itc'),
+      sell: d.sell, outGst: d.outGst, paid: hit ? hit.paid : '' };
+    if (hit) { updateRow(sh, hit.id, row); return; }
+    let at = 0;
+    if (cur.length) {
+      const ship = key(d.product) !== SHIP && cur.find(x => key(x.product) === SHIP);
+      at = ship ? findRow(sh, ship.id) : findRow(sh, cur[cur.length - 1].id) + 1;
+    }
+    addRow(sh, row, at);
   });
 }

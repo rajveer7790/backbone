@@ -162,6 +162,19 @@ function closeCalc(){$("#drawer").classList.remove("open");$("#dscrim").classLis
 addEventListener("input",e=>{const f=e.target.dataset.cf;if(!f||CK<0)return;INV.items[CK].calc[f]=e.target.value;cres()});
 addEventListener("keydown",e=>{if(e.key==="Escape"&&CK>=0)closeCalc()});
 
+
+/* ---------- save this invoice to the Google Sheet tracker ---------- */
+async function saveToTracker(btn){
+ if(!window.Tracker||!Tracker.ready())return toast("Set up the tracker first: open the Tracker tab");
+ if(!INV.buyer.name.trim()||!calc(INV).lines.length)return toast("Add the customer and at least one product first");
+ const c=calc(INV),rows=c.lines.map(l=>{const it=l.it,r={date:INV.date,product:it.desc.trim(),qty:num(it.qty),sell:r2(l.amt),outGst:r2(l.tax)};
+  const pc=it.calc&&window.profitCalc&&profitCalc(it.calc);if(pc){r.buy=r2(pc.purchase*l.q);r.itc=r2(pc.inputCredit*l.q)}return r});
+ if(c.fr)rows.push({date:INV.date,product:"Shipping & Packaging",sell:r2(c.fr+c.ftax),outGst:r2(c.ftax)});
+ if(c.round)rows.push({date:INV.date,product:"Invoice round-off adjustment",buy:0,itc:0,sell:c.round,outGst:0});
+ btn.disabled=true;toast("Saving to Google Sheet…");
+ try{await Tracker.call("syncBill",{bill:INV.no.trim(),rows});toast("Saved "+INV.no+" to tracker ("+rows.length+" rows)")}catch(e){toast(e.message)}finally{btn.disabled=false}
+}
+
 /* ---------- actions ---------- */
 const IN_CLAUDE=!!(window.claude&&window.claude.use);
 async function saveBlob(blob,name){
@@ -187,6 +200,7 @@ async function downloadPDF(){
 }
 addEventListener("click",e=>{const t=e.target.closest("[data-a]");if(!t)return;const a=t.dataset.a;
  if(a==="pdf")downloadPDF();
+ if(a==="track")saveToTracker(t);
  if(a==="print"){$("#print").innerHTML=copyList().map(c=>paperHTML(INV,CO,c)).join("");markUsed(INV.no,INV.date);setTimeout(()=>print(),50)}
  if(a==="new"){if(Date.now()-(window._nt||0)<3000){window._nt=0;markUsed(INV.no,INV.date);INV=newInv();render();toast("New invoice started")}else{window._nt=Date.now();toast("Tap New invoice again to clear this one")}}
  if(a==="tax"){INV.tax=t.dataset.v;document.querySelectorAll("[data-a=tax]").forEach(b=>b.classList.toggle("on",b===t));refreshNumbers();preview()}

@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vendor Tracker</title>
+<link rel="stylesheet" href="style.css">
+<script src="tracker-api.js"></script>
+</head>
+<body>
+<header class="bar">
+  <nav class="tabsnav"><a href="index.html">Tax Invoice</a><a href="calc.html">Calculator</a><a href="tracker.html" class="on">Tracker</a></nav>
+  <div class="acts" id="acts">
+    <button class="btn" data-a="refresh">↻ Refresh</button>
+    <a class="btn" id="openSheet" target="_blank" rel="noopener">Open sheet</a>
+    <a class="btn" id="dlXlsx" target="_blank" rel="noopener">Download Excel</a>
+    <button class="btn" data-a="settings">⚙ Settings</button>
+    <button class="btn pri" data-a="addrow">+ Add row</button>
+  </div>
+</header>
+
+<div class="trk">
+  <div class="card setup" id="setup" hidden>
+    <h3>Connect your Google Sheet</h3>
+    <p class="hint" style="margin-top:0">One-time setup — follow <b>TRACKER-SETUP.md</b> in the project. Paste the web app URL and your key below. They're saved only in this browser.</p>
+    <div class="grid g2">
+      <label class="fld full"><span>Apps Script web app URL</span><input id="cUrl" placeholder="https://script.google.com/macros/s/…/exec"></label>
+      <label class="fld"><span>Key</span><input id="cKey" type="password" placeholder="Same as KEY in Code.gs"></label>
+      <div class="fld" style="justify-content:flex-end"><button class="btn pri" data-a="connect">Connect</button></div>
+    </div>
+    <div class="err" id="cErr"></div>
+  </div>
+
+  <div id="main" hidden>
+    <div class="tiles t4">
+      <div class="tile"><span>Total sales (incl. GST)</span><b id="tSales">—</b></div>
+      <div class="tile"><span>Payments received</span><b id="tPaid">—</b></div>
+      <div class="tile warn"><span>Pending payment</span><b id="tPend">—</b></div>
+      <div class="tile main"><span>Total profit</span><b id="tProfit">—</b><small id="tProfitNote"></small></div>
+    </div>
+    <div class="toolbar">
+      <input class="search" id="q" placeholder="Search bill no. or product…">
+      <div class="seg" id="filt"><button class="on" data-f="all">All</button><button data-f="Not received">Not received</button><button data-f="Part received">Part</button><button data-f="Unverified">Unverified</button><button data-f="Received">Received</button></div>
+    </div>
+    <div class="card tbl" id="list"><div class="hint">Loading…</div></div>
+  </div>
+</div>
+
+<div class="dscrim" id="dscrim" data-a="close"></div>
+<aside class="drawer" id="drawer" aria-label="Edit row"></aside>
+
+<script>
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??"").replace(/[&<>"']/g,m=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[m]));
+const isNum=v=>v!==""&&v!==null&&v!==undefined&&isFinite(Number(v));
+const n=v=>isNum(v)?Number(v):0;
+const money=v=>"₹ "+n(v).toLocaleString("en-IN",{minimumFractionDigits:2,maximumFractionDigits:2});
+const dmy=s=>{if(!s)return"";const[y,m,d]=String(s).split("-");return d?`${d}/${m}/${y}`:s};
+const today=()=>{const d=new Date();return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0")};
+let ROWS=[],FILT="all",EDIT=null,DELARM=0;
+function toast(m){let t=$(".toast");if(!t){t=document.createElement("div");t.className="toast";document.body.appendChild(t)}t.textContent=m;clearTimeout(t._t);t._t=setTimeout(()=>t.remove(),2800)}
+
+function links(){const c=Tracker.cfg();const o=$("#openSheet"),d=$("#dlXlsx");
+ if(c.sheetId){o.href=c.sheetUrl||`https://docs.google.com/spreadsheets/d/${c.sheetId}/edit`;d.href=`https://docs.google.com/spreadsheets/d/${c.sheetId}/export?format=xlsx`;o.hidden=d.hidden=false}else o.hidden=d.hidden=true}
+function showSetup(on){$("#setup").hidden=!on;$("#main").hidden=on;const c=Tracker.cfg();$("#cUrl").value=c.url||"";$("#cKey").value=c.key||"";
+ document.querySelectorAll("#acts [data-a=refresh],#acts [data-a=addrow]").forEach(b=>b.disabled=on);links()}
+
+async function load(){try{const d=await Tracker.call("list");ROWS=d.rows;links();draw()}catch(e){$("#list").innerHTML=`<div class="err">${esc(e.message)}</div>`}}
+
+function bills(){const m=new Map();ROWS.forEach(r=>{const k=r.bill||"(no bill no.)";if(!m.has(k))m.set(k,[]);m.get(k).push(r)});return[...m.entries()]}
+function draw(){
+ let sales=0,paid=0,profit=0,missing=0,pend=0;
+ ROWS.forEach(r=>{sales+=n(r.sell);paid+=n(r.paid);if(isNum(r.profit))profit+=Number(r.profit);else if(r.bill)missing++});
+ bills().forEach(([b,rs])=>{const s=rs.reduce((a,r)=>a+n(r.sell),0),p=rs.reduce((a,r)=>a+n(r.paid),0);if(p<s-0.005)pend+=s-p});
+ $("#tSales").textContent=money(sales);$("#tPaid").textContent=money(paid);$("#tPend").textContent=money(pend);
+ $("#tProfit").textContent=money(profit);$("#tProfitNote").textContent=missing?`${missing} row${missing>1?"s":""} missing buy amount / input GST`:"All rows complete";
+ const q=$("#q").value.trim().toLowerCase();
+ const list=bills().filter(([b,rs])=>(FILT==="all"||(rs[0].status||"Unverified")===FILT)&&(!q||b.toLowerCase().includes(q)||rs.some(r=>r.product.toLowerCase().includes(q))));
+ if(!ROWS.length){$("#list").innerHTML=`<div class="empty">No records yet. Use <b>Save to tracker</b> on the invoice page, or <b>+ Add row</b>.</div>`;return}
+ if(!list.length){$("#list").innerHTML=`<div class="empty">Nothing matches.</div>`;return}
+ const cell=(v,warn)=>isNum(v)?money(v):(warn?'<span class="miss">add</span>':"—");
+ $("#list").innerHTML=`<table class="trt"><thead><tr><th class="l">Product</th><th>Qty</th><th class="l">Platform</th><th>Buy (incl. GST)</th><th>Input GST</th><th>Selling (incl. GST)</th><th>Output GST</th><th>Profit</th><th>Paid</th></tr></thead><tbody>`+
+ list.map(([b,rs])=>{const s=rs.reduce((a,r)=>a+n(r.sell),0),p=rs.reduce((a,r)=>a+n(r.paid),0),st=rs[0].status||"Unverified",cls=st.toLowerCase().replace(/\s+/g,"-");
+  return `<tr class="bh"><td colspan="9"><div class="bhw"><b>${esc(b)}</b><span class="muted">${dmy(rs[0].date)}</span><span class="pill ${cls}">${esc(st)}</span><span class="sp"></span><span>Bill ${money(s)} · Paid ${money(p)}</span><button class="btn sm" data-a="addto" data-b="${esc(b)}">+ Row</button></div></td></tr>`+
+  rs.map(r=>{const adj=/round-off|shipping/i.test(r.product);return `<tr class="rw" data-a="edit" data-id="${esc(r.id)}"><td class="l">${esc(r.product)}</td><td>${esc(r.qty)}</td><td class="l">${esc(r.platform)||'<span class="muted">—</span>'}</td><td>${cell(r.buy,!adj)}</td><td>${cell(r.itc,!adj)}</td><td>${cell(r.sell)}</td><td>${cell(r.outGst)}</td><td class="${n(r.profit)<0?"neg":""}">${isNum(r.profit)?money(r.profit):"—"}</td><td>${isNum(r.paid)?money(r.paid):""}</td></tr>`}).join("")}).join("")+`</tbody></table>`;
+}
+
+function fld(l,k,v,o={}){return `<label class="fld${o.full?" full":""}"><span>${l}</span><input data-k="${k}" ${o.type?`type="${o.type}"`:'type="text"'} ${o.num?'inputmode="decimal"':""} value="${esc(v??"")}" placeholder="${esc(o.ph||"")}"></label>`}
+function openEdit(r){EDIT=r;DELARM=0;const isNew=!r.id;
+ $("#drawer").innerHTML=`<div class="dh"><div><b>${isNew?"Add row":"Edit row"}</b><small>${esc(r.bill||"")}</small></div><button class="btn sm" data-a="close">✕</button></div>
+ <div class="grid g2">${fld("Bill no.","bill",r.bill)}${fld("Bill date","date",r.date,{type:"date"})}${fld("Product","product",r.product,{full:1})}${fld("Qty","qty",r.qty,{num:1})}${fld("Buying platform","platform",r.platform,{ph:"Amazon, Robu…"})}
+ ${fld("Buy amount, all units (incl. GST)","buy",r.buy,{num:1})}${fld("Eligible input GST (0 if none)","itc",r.itc,{num:1})}${fld("Selling amount (incl. GST)","sell",r.sell,{num:1})}${fld("Output GST","outGst",r.outGst,{num:1})}
+ ${fld("Payment received (enter once per bill)","paid",r.paid,{num:1,full:1,ph:"Blank = not verified"})}</div>
+ <div style="display:flex;gap:8px;margin-top:14px"><button class="btn pri" data-a="save" style="flex:1;justify-content:center">${isNew?"Add":"Save"}</button>${isNew?"":`<button class="btn del" data-a="del">Delete</button>`}</div>`;
+ $("#drawer").classList.add("open");$("#dscrim").classList.add("open")}
+function closeEdit(){$("#drawer").classList.remove("open");$("#dscrim").classList.remove("open");EDIT=null}
+function formData(){const d={};document.querySelectorAll("#drawer [data-k]").forEach(i=>d[i.dataset.k]=i.value.trim());return d}
+async function act(action,payload,msg,btn){if(btn){btn.disabled=true}try{const d=await Tracker.call(action,payload);ROWS=d.rows;draw();closeEdit();toast(msg)}catch(e){toast(e.message)}finally{if(btn)btn.disabled=false}}
+
+addEventListener("click",async e=>{const t=e.target.closest("[data-a]");if(!t)return;const a=t.dataset.a;
+ if(a==="refresh"){$("#list").innerHTML='<div class="hint">Loading…</div>';load()}
+ if(a==="settings")showSetup($("#setup").hidden);
+ if(a==="connect"){const url=$("#cUrl").value.trim(),key=$("#cKey").value.trim();$("#cErr").textContent="";
+  if(!/^https:\/\/script\.google\.com\/macros\/s\/.+\/exec$/.test(url)){$("#cErr").textContent="Paste the web app URL ending in /exec";return}
+  if(!key){$("#cErr").textContent="Enter your key";return}
+  Tracker.setCfg({...Tracker.cfg(),url,key});t.disabled=true;
+  try{const d=await Tracker.call("list");ROWS=d.rows;showSetup(false);draw();toast("Connected to your Google Sheet")}catch(err){$("#cErr").textContent=err.message}finally{t.disabled=false}}
+ if(a==="addrow")openEdit({bill:"",date:today()});
+ if(a==="addto"){const r=ROWS.find(x=>x.bill===t.dataset.b)||{};openEdit({bill:t.dataset.b,date:r.date||today()})}
+ if(a==="edit"){const r=ROWS.find(x=>x.id===t.dataset.id);if(r)openEdit({...r})}
+ if(a==="close")closeEdit();
+ if(a==="save"&&EDIT){const d=formData();if(!d.bill||!d.product)return toast("Bill no. and product are required");
+  if(EDIT.id)act("update",{id:EDIT.id,row:d},"Saved",t);else act("add",{rows:[d]},"Row added",t)}
+ if(a==="del"&&EDIT){if(Date.now()-DELARM>3000){DELARM=Date.now();t.textContent="Tap again to delete";return}act("delete",{ids:[EDIT.id]},"Row deleted",t)}
+});
+document.querySelectorAll("#filt button").forEach(b=>b.addEventListener("click",()=>{FILT=b.dataset.f;document.querySelectorAll("#filt button").forEach(x=>x.classList.toggle("on",x===b));draw()}));
+$("#q").addEventListener("input",draw);
+addEventListener("keydown",e=>{if(e.key==="Escape")closeEdit()});
+if(Tracker.ready()){showSetup(false);load()}else showSetup(true);
+</script>
+</body>
+</html>

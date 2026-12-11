@@ -18,6 +18,7 @@ backbone-invoice/
 
 - **On your computer:** double-click `index.html`.
 - **Calculator:** open `calc.html` (or the "Calculator" tab). Each product also has a "Calculate price" button that opens it in a side panel and fills the unit price.
+- **Tracker:** the "Tracker" tab saves bills to a Google Sheet in your Drive — one-time setup in `TRACKER-SETUP.md`.
 - **Host it:** upload the whole folder (keep the folder structure) to any static host:
   - Netlify Drop — drag the folder onto app.netlify.com/drop
   - GitHub Pages — push the folder to a repo, enable Pages

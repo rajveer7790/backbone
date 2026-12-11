@@ -8,10 +8,10 @@ Website (Tracker tab / "Save to tracker")  ──►  Apps Script web app  ─�
                                                                                └─ Download Excel any time
 ```
 
-## 1. Put the tracker sheet in Drive
-1. Upload `Backbone_First_Simple_Vendor_Tracker_Updated.xlsx` to Google Drive.
-2. Open it, then **File → Save as Google Sheets**. Use this new Google Sheet from now on.
-   (The script can't edit a plain .xlsx file. You can still download it as Excel whenever you want.)
+## 1. The tracker sheet ✅ done
+Your Google Sheet **"BackBone"** (tab **Vendor Tracker**) is already set up with your 19 rows, the same columns,
+formulas and colours as the Excel file, a hidden ID column, and India time zone.
+(For a fresh copy elsewhere: upload the xlsx to Drive → File → Save as Google Sheets.)
 
 ## 2. Add the script
 1. In that Google Sheet: **Extensions → Apps Script**.

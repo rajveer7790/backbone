@@ -13,7 +13,7 @@
   <div class="acts" id="acts">
     <button class="btn" data-a="refresh">↻ Refresh</button>
     <a class="btn" id="openSheet" target="_blank" rel="noopener">Open sheet</a>
-    <a class="btn" id="dlXlsx" target="_blank" rel="noopener">Download Excel</a>
+    <button class="btn" data-a="export">⬇ Download</button>
     <button class="btn" data-a="settings">⚙ Settings</button>
     <button class="btn pri" data-a="addrow">+ Add row</button>
   </div>
@@ -40,7 +40,7 @@
     </div>
     <div class="toolbar">
       <input class="search" id="q" placeholder="Search bill no. or product…">
-      <div class="seg" id="filt"><button class="on" data-f="all">All</button><button data-f="Not received">Not received</button><button data-f="Part received">Part</button><button data-f="Received">Received</button></div>
+      <div class="seg" id="filt"><button class="on" data-f="all">All</button><button data-f="Not submitted">Not submitted</button><button data-f="Submitted">Submitted</button><button data-f="Part received">Part paid</button><button data-f="Received">Received</button></div>
     </div>
     <div class="card tbl" id="list"><div class="hint">Loading…</div></div>
   </div>
@@ -60,14 +60,18 @@ const today=()=>{const d=new Date();return d.getFullYear()+"-"+String(d.getMonth
 let ROWS=[],FILT="all",EDIT=null,DELARM=0;
 function toast(m){let t=$(".toast");if(!t){t=document.createElement("div");t.className="toast";document.body.appendChild(t)}t.textContent=m;clearTimeout(t._t);t._t=setTimeout(()=>t.remove(),2800)}
 
-function links(){const c=Tracker.cfg();const o=$("#openSheet"),d=$("#dlXlsx");
- if(c.sheetId){o.href=c.sheetUrl||`https://docs.google.com/spreadsheets/d/${c.sheetId}/edit`;d.href=`https://docs.google.com/spreadsheets/d/${c.sheetId}/export?format=xlsx`;o.hidden=d.hidden=false}else o.hidden=d.hidden=true}
+function links(){const c=Tracker.cfg();const o=$("#openSheet");
+ if(c.sheetId){o.href=c.sheetUrl||`https://docs.google.com/spreadsheets/d/${c.sheetId}/edit`;o.hidden=false}else o.hidden=true}
 function showSetup(on){$("#setup").hidden=!on;$("#main").hidden=on;const c=Tracker.cfg();$("#cUrl").value=c.url||"";$("#cKey").value=c.key||"";
- document.querySelectorAll("#acts [data-a=refresh],#acts [data-a=addrow]").forEach(b=>b.disabled=on);links()}
+ document.querySelectorAll("#acts [data-a=refresh],#acts [data-a=addrow],#acts [data-a=export]").forEach(b=>b.disabled=on);links()}
 
 async function load(){try{const d=await Tracker.call("list");ROWS=d.rows;links();draw()}catch(e){$("#list").innerHTML=`<div class="err">${esc(e.message)}</div>`}}
 
-function billSt(rs){const s=rs.reduce((a,r)=>a+n(r.sell),0),p=rs.reduce((a,r)=>a+n(r.paid),0);return{s,p,st:p>=s-0.005&&s>0?"Received":p>0?"Part received":"Not received"}}
+/* bill status: Received → Part received → Submitted → Not submitted */
+function billSt(rs){const s=rs.reduce((a,r)=>a+n(r.sell),0),p=rs.reduce((a,r)=>a+n(r.paid),0),sub=rs.some(r=>r.submitted==="Yes"),gst=rs[0].gst!=="No";
+ return{s,p,sub,gst,paid:p>=s-0.005&&s>0,st:p>=s-0.005&&s>0?"Received":p>0?"Part received":sub?"Submitted":"Not submitted"}}
+const sw=(b,k,on,lbl,yesFirst)=>{const y=`<button class="${on?"on yes":""}" data-a="flag" data-k="${k}" data-b="${esc(b)}" data-v="Yes">Yes</button>`,no=`<button class="${on?"":"on no"}" data-a="flag" data-k="${k}" data-b="${esc(b)}" data-v="No">No</button>`;
+ return `<span class="swi"><span class="swl">${lbl}</span><div class="seg yn">${yesFirst?y+no:no+y}</div></span>`};
 function bills(){const m=new Map();ROWS.forEach(r=>{const k=r.bill||"(no bill no.)";if(!m.has(k))m.set(k,[]);m.get(k).push(r)});return[...m.entries()]}
 function draw(){
  let sales=0,paid=0,profit=0,missing=0,pend=0;
@@ -81,8 +85,8 @@ function draw(){
  if(!list.length){$("#list").innerHTML=`<div class="empty">Nothing matches.</div>`;return}
  const cell=(v,warn)=>isNum(v)?money(v):(warn?'<span class="miss">add</span>':"—");
  $("#list").innerHTML=`<table class="trt"><thead><tr><th class="l">Product</th><th>Qty</th><th class="l">Platform</th><th>Buy (incl. GST)</th><th>Input GST</th><th>Selling (incl. GST)</th><th>Output GST</th><th>Profit</th><th>Paid</th></tr></thead><tbody>`+
- list.map(([b,rs])=>{const{s,p,st}=billSt(rs),cls=st.toLowerCase().replace(/\s+/g,"-"),yes=st==="Received";
-  return `<tr class="bh"><td colspan="9"><div class="bhw"><b>${esc(b)}</b><span class="muted">${dmy(rs[0].date)}</span><span class="pill ${cls}">${esc(st)}</span><span class="sp"></span><span>Bill ${money(s)}${st==="Part received"?` · Paid ${money(p)}`:""}</span><span class="payl">Payment received</span><div class="seg yn"><button class="${yes?"":"on no"}" data-a="pay" data-b="${esc(b)}" data-v="0">No</button><button class="${yes?"on yes":""}" data-a="pay" data-b="${esc(b)}" data-v="1">Yes</button></div><button class="btn sm" data-a="addto" data-b="${esc(b)}">+ Row</button></div></td></tr>`+
+ list.map(([b,rs])=>{const{s,p,st,sub,gst,paid}=billSt(rs),cls=st.toLowerCase().replace(/\s+/g,"-");
+  return `<tr class="bh"><td colspan="9"><div class="bhw"><b>${esc(b)}</b><span class="muted">${dmy(rs[0].date)}</span><span class="pill ${cls}">${esc(st)}</span><span class="sp"></span><span>Bill ${money(s)}${st==="Part received"?` · Paid ${money(p)}`:""}</span><span class="sws">${sw(b,"submitted",sub,"Bill submitted")}${sw(b,"paid",paid,"Payment received")}${sw(b,"gst",gst,"GST applied",1)}</span><button class="btn sm" data-a="addto" data-b="${esc(b)}">+ Row</button></div></td></tr>`+
   rs.map(r=>{const adj=/round-off|shipping/i.test(r.product);return `<tr class="rw" data-a="edit" data-id="${esc(r.id)}"><td class="l">${esc(r.product)}</td><td>${esc(r.qty)}</td><td class="l">${esc(r.platform)||'<span class="muted">—</span>'}</td><td>${cell(r.buy,!adj)}</td><td>${cell(r.itc,!adj)}</td><td>${cell(r.sell)}</td><td>${cell(r.outGst)}</td><td class="${n(r.profit)<0?"neg":""}">${isNum(r.profit)?money(r.profit):"—"}</td><td>${isNum(r.paid)?money(r.paid):""}</td></tr>`}).join("")}).join("")+`</tbody></table>`;
 }
 
@@ -98,6 +102,52 @@ function closeEdit(){$("#drawer").classList.remove("open");$("#dscrim").classLis
 function formData(){const d={};document.querySelectorAll("#drawer [data-k]").forEach(i=>d[i.dataset.k]=i.value.trim());return d}
 async function act(action,payload,msg,btn){if(btn){btn.disabled=true}try{const d=await Tracker.call(action,payload);ROWS=d.rows;draw();closeEdit();toast(msg)}catch(e){toast(e.message)}finally{if(btn)btn.disabled=false}}
 
+/* ---------- download: pick dates + columns → .xlsx ---------- */
+const COLS=[["bill","Bill No."],["date","Bill Date"],["product","Product"],["qty","Qty"],["platform","Buying Platform"],["buy","Buy (incl. GST)"],["itc","Input GST"],
+ ["sell","Selling (incl. GST)"],["outGst","Output GST"],["profit","Profit"],["paid","Payment Received"],["status","Status"],["submitted","Bill Submitted"],["gst","GST Applied"]];
+const NUMC=new Set(["qty","buy","itc","sell","outGst","profit","paid"]),SUMC=new Set(["buy","itc","sell","outGst","profit","paid"]);
+const XK="ti-export";const iso=d=>d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");
+function xPreset(v){const d=new Date(),y=d.getFullYear(),m=d.getMonth();let f="",t="";
+ if(v==="month"){f=iso(new Date(y,m,1));t=iso(new Date(y,m+1,0))}
+ if(v==="last"){f=iso(new Date(y,m-1,1));t=iso(new Date(y,m,0))}
+ if(v==="fy"){const fy=m>=3?y:y-1;f=iso(new Date(fy,3,1));t=iso(new Date(fy+1,2,31))}
+ $("#xFrom").value=f;$("#xTo").value=t;document.querySelectorAll("#drawer [data-a=xpreset]").forEach(b=>b.classList.toggle("on",b.dataset.v===v))}
+function openExport(){EDIT=null;let saved={};try{saved=JSON.parse(localStorage.getItem(XK)||"{}")}catch(e){}
+ const pick=saved.cols||COLS.map(c=>c[0]);
+ $("#drawer").innerHTML=`<div class="dh"><div><b>Download Excel</b><small>Pick dates and columns</small></div><button class="btn sm" data-a="close">✕</button></div>
+ <div class="xsec"><span class="xh">Bill date</span><div class="seg xp"><button data-a="xpreset" data-v="all" class="on">All</button><button data-a="xpreset" data-v="month">This month</button><button data-a="xpreset" data-v="last">Last month</button><button data-a="xpreset" data-v="fy">This FY</button></div>
+ <div class="grid g2" style="margin-top:8px"><label class="fld"><span>From</span><input type="date" id="xFrom"></label><label class="fld"><span>To</span><input type="date" id="xTo"></label></div></div>
+ <div class="xsec"><span class="xh">Bills</span><label class="fld"><select id="xSt"><option value="all">All bills</option><option>Not submitted</option><option>Submitted</option><option value="Part received">Part paid</option><option>Received</option><option value="unpaid">Not paid yet (all unpaid)</option></select></label></div>
+ <div class="xsec"><span class="xh">Columns <button class="lnk" data-a="xall" data-v="1">all</button> · <button class="lnk" data-a="xall" data-v="0">none</button></span>
+ <div class="xcols">${COLS.map(([k,l])=>`<label><input type="checkbox" data-col="${k}" ${pick.includes(k)?"checked":""}> ${l}</label>`).join("")}</div></div>
+ <label class="xchk"><input type="checkbox" id="xTot" ${saved.tot===false?"":"checked"}> Add a totals row</label>
+ <div class="err" id="xErr"></div>
+ <button class="btn pri" data-a="xgo" style="width:100%;justify-content:center;margin-top:12px">⬇ Download .xlsx</button>`;
+ $("#drawer").classList.add("open");$("#dscrim").classList.add("open")}
+let XLSXP=null;const loadXlsx=()=>XLSXP||(XLSXP=new Promise((ok,no)=>{if(window.XLSX)return ok();const s=document.createElement("script");s.src="lib/xlsx.mini.min.js";s.onload=ok;s.onerror=()=>{XLSXP=null;no(new Error("Couldn't load the Excel library"))};document.head.appendChild(s)}));
+async function doExport(btn){const f=$("#xFrom").value,to=$("#xTo").value,stF=$("#xSt").value,tot=$("#xTot").checked;
+ const cols=COLS.filter(([k])=>$(`#drawer [data-col="${k}"]`).checked);$("#xErr").textContent="";
+ if(!cols.length)return $("#xErr").textContent="Pick at least one column";
+ if(f&&to&&f>to)return $("#xErr").textContent="From date is after To date";
+ try{localStorage.setItem(XK,JSON.stringify({cols:cols.map(c=>c[0]),tot}))}catch(e){}
+ const keep=new Set(bills().filter(([b,rs])=>{const st=billSt(rs).st;return stF==="all"||(stF==="unpaid"?st!=="Received":st===stF)}).map(([b])=>b));
+ const rows=ROWS.filter(r=>keep.has(r.bill||"(no bill no.)")&&(!f&&!to||(r.date&&(!f||r.date>=f)&&(!to||r.date<=to))));
+ if(!rows.length)return $("#xErr").textContent="No rows match these dates";
+ btn.disabled=true;try{await loadXlsx();
+  const stOf=new Map(bills().map(([b,rs])=>[b,billSt(rs).st]));
+  const val=(r,k)=>{if(k==="date"){if(!r.date)return"";const[y,m,d]=r.date.split("-").map(Number);return new Date(y,m-1,d)}
+   if(k==="status")return stOf.get(r.bill||"(no bill no.)")||"";if(k==="submitted")return r.submitted||"No";if(k==="gst")return r.gst||"Yes";
+   if(NUMC.has(k))return isNum(r[k])?Number(r[k]):"";return r[k]??""};
+  const aoa=[cols.map(c=>c[1]),...rows.map(r=>cols.map(([k])=>val(r,k)))];
+  if(tot)aoa.push(cols.map(([k],i)=>i===0?"Total":SUMC.has(k)?Math.round(rows.reduce((a,r)=>a+n(r[k]),0)*100)/100:""));
+  const ws=XLSX.utils.aoa_to_sheet(aoa,{cellDates:true});
+  cols.forEach(([k],ci)=>{for(let ri=1;ri<aoa.length;ri++){const c=ws[XLSX.utils.encode_cell({r:ri,c:ci})];if(!c)continue;if(k==="date"&&c.t==="d")c.z="dd-mmm-yyyy";else if(SUMC.has(k)&&c.t==="n")c.z="#,##0.00"}});
+  ws["!cols"]=cols.map(([k])=>({wch:k==="product"?44:k==="bill"?15:k==="date"?13:k==="qty"?6:15}));ws["!autofilter"]={ref:XLSX.utils.encode_range({s:{r:0,c:0},e:{r:aoa.length-1-(tot?1:0),c:cols.length-1}})};
+  const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,"Vendor Tracker");
+  const name="Backbone-tracker"+(f||to?`_${f||"start"}_to_${to||"today"}`:"")+".xlsx";
+  XLSX.writeFile(wb,name,{compression:true});closeEdit();toast(`Downloaded ${rows.length} rows`)}
+ catch(e){$("#xErr").textContent=e.message}finally{btn.disabled=false}}
+
 addEventListener("click",async e=>{const t=e.target.closest("[data-a]");if(!t)return;const a=t.dataset.a;
  if(a==="refresh"){$("#list").innerHTML='<div class="hint">Loading…</div>';load()}
  if(a==="settings")showSetup($("#setup").hidden);
@@ -110,19 +160,27 @@ addEventListener("click",async e=>{const t=e.target.closest("[data-a]");if(!t)re
  if(a==="addto"){const r=ROWS.find(x=>x.bill===t.dataset.b)||{};openEdit({bill:t.dataset.b,date:r.date||today()})}
  if(a==="edit"){const r=ROWS.find(x=>x.id===t.dataset.id);if(r)openEdit({...r})}
  if(a==="close")closeEdit();
- if(a==="pay"){const b=t.dataset.b,yes=t.dataset.v==="1",rs=ROWS.filter(r=>(r.bill||"(no bill no.)")===b);if(!rs.length)return;
-  const{s,st}=billSt(rs);if((st==="Received")===yes)return;
-  const want=rs.map((r,i)=>yes&&i===0?Math.round(s*100)/100:"");const todo=rs.map((r,i)=>[r,want[i]]).filter(([r,w])=>String(r.paid??"")!==String(w));
-  todo.forEach(([r,w])=>r.paid=w);draw();t.closest(".seg").querySelectorAll("button").forEach(x=>x.disabled=true);
-  try{let d;for(const[r,w]of todo)d=await Tracker.call("update",{id:r.id,row:{...r,paid:w}});if(d)ROWS=d.rows;draw();toast(b+(yes?": payment received":": marked not received"))}
+ if(a==="flag"){const b=t.dataset.b,k=t.dataset.k,yes=t.dataset.v==="Yes",rs=ROWS.filter(r=>(r.bill||"(no bill no.)")===b);if(!rs.length)return;
+  const cur=billSt(rs),now=k==="paid"?cur.paid:k==="submitted"?cur.sub:cur.gst;if(now===yes)return;
+  const set={};if(k==="paid"){set.paid=yes;if(yes&&!cur.sub)set.submitted="Yes"}else set[k]=yes?"Yes":"No";
+  const total=Math.round(cur.s*100)/100;rs.forEach((r,i)=>{if("paid"in set)r.paid=set.paid&&i===0?total:"";if(set.submitted)r.submitted=set.submitted;if(set.gst)r.gst=set.gst});draw();
+  try{const d=await Tracker.call("setBill",{bill:b,set});ROWS=d.rows;draw();toast(b+": "+({paid:yes?"payment received":"payment not received",submitted:yes?"bill submitted":"bill not submitted",gst:yes?"GST applied":"GST not applied"})[k])}
   catch(err){toast(err.message);load()}}
+ if(a==="export")openExport();
+ if(a==="xpreset")xPreset(t.dataset.v);
+ if(a==="xall"){const on=t.dataset.v==="1";document.querySelectorAll("#drawer [data-col]").forEach(c=>c.checked=on)}
+ if(a==="xgo")doExport(t);
  if(a==="save"&&EDIT){const d=formData();if(!d.bill||!d.product)return toast("Bill no. and product are required");
   if(d.itc===""&&d.buy!==""&&isFinite(+d.buy)&&!/shipping/i.test(d.product))d.itc=String(Math.round(d.buy*18/118*100)/100); /* all purchases are 18% GST, incl. in buy */
+  if(!EDIT.id){const sib=ROWS.find(x=>x.bill===d.bill);if(sib){d.submitted=sib.submitted;d.gst=sib.gst}}
   if(EDIT.id)act("update",{id:EDIT.id,row:d},"Saved",t);else act("add",{rows:[d]},"Row added",t)}
  if(a==="del"&&EDIT){if(Date.now()-DELARM>3000){DELARM=Date.now();t.textContent="Tap again to delete";return}act("delete",{ids:[EDIT.id]},"Row deleted",t)}
 });
 document.querySelectorAll("#filt button").forEach(b=>b.addEventListener("click",()=>{FILT=b.dataset.f;document.querySelectorAll("#filt button").forEach(x=>x.classList.toggle("on",x===b));draw()}));
 $("#q").addEventListener("input",draw);
+/* typing a buy amount fills input GST at 18% (buy includes GST); you can still overwrite it */
+addEventListener("input",e=>{const i=e.target;if(i.dataset&&i.dataset.k==="buy"&&EDIT){const f=$('#drawer [data-k="itc"]'),p=$('#drawer [data-k="product"]');
+ if(f&&!/shipping/i.test(p?p.value:"")){const b=Number(i.value);f.value=i.value.trim()!==""&&isFinite(b)?String(Math.round(b*18/118*100)/100):""}}});
 addEventListener("keydown",e=>{if(e.key==="Escape")closeEdit()});
 if(Tracker.ready()){showSetup(false);load()}else showSetup(true);
 </script>

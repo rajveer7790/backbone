@@ -187,17 +187,41 @@ async function saveBlob(blob,name){
 }
 const COPY_KEY="ti-copies";
 const copyList=()=>{const v=$("#copies")?$("#copies").value:"both";return v==="orig"?["Original"]:v==="dup"?["Duplicate"]:["Original","Duplicate"]};
+/* Invisible, selectable text on top of the page image, so copying from the PDF gives the exact
+   values (without it, PDF viewers guess the text with OCR and misread ₹, commas and digits). */
+let PDF_FONT=null;
+async function pdfFont(doc){
+ if(PDF_FONT===null)PDF_FONT=await fetch("fonts/pdftext.ttf").then(r=>r.ok?r.arrayBuffer():Promise.reject()).then(b=>{let s="";const u=new Uint8Array(b);for(let i=0;i<u.length;i+=8192)s+=String.fromCharCode.apply(null,u.subarray(i,i+8192));return btoa(s)}).catch(()=>"");
+ if(!PDF_FONT)return false;
+ if(!doc.getFontList()["pdftext"]){doc.addFileToVFS("pdftext.ttf",PDF_FONT);doc.addFont("pdftext.ttf","pdftext","normal")}
+ return true}
+function textRuns(root){
+ const base=root.getBoundingClientRect(),runs=[],rg=document.createRange(),tw=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);let nd;
+ while((nd=tw.nextNode())){const t=nd.nodeValue;if(!t.trim())continue;const el=nd.parentElement,cs=getComputedStyle(el);
+  if(cs.visibility==="hidden"||cs.display==="none"||+cs.opacity===0)continue;const fs=parseFloat(cs.fontSize)||12;let run=null;
+  for(const m of t.matchAll(/\S+/g)){rg.setStart(nd,m.index);rg.setEnd(nd,m.index+m[0].length);const r=rg.getBoundingClientRect();if(!r.width)continue;
+   const x=r.left-base.left,y=r.top-base.top;
+   if(run&&Math.abs(run.y-y)<2&&x-(run.x+run.w)<fs){run.s+=" "+m[0];run.w=x+r.width-run.x;run.h=Math.max(run.h,r.height)}
+   else{run={s:m[0],x,y,w:r.width,h:r.height,fs};runs.push(run)}}}
+ return{runs,width:base.width}}
+function addTextLayer(doc,runs,width,pageIdx,pageHpx){
+ const k=210/width;doc.setFont("pdftext","normal");
+ runs.forEach(r=>{const pg=Math.floor((r.y+r.h/2)/pageHpx);if(pg!==pageIdx)return;
+  const pt=r.fs*k/0.352778;doc.setFontSize(pt);const nat=doc.getTextWidth(r.s);if(!nat)return;
+  const y=(r.y-pg*pageHpx+(r.h-r.fs)/2)*k;
+  doc.text(r.s,r.x*k,y,{baseline:"top",renderingMode:"invisible",horizontalScale:Math.min(3,Math.max(.3,r.w*k/nat))})})}
 async function downloadPDF(){
  if(!window.jspdf||!window.html2canvas)return toast("PDF library missing — keep the lib folder next to index.html");
  toast("Making PDF…");
  const host=document.createElement("div");host.style.cssText="position:fixed;left:-12000px;top:0;width:794px";document.body.appendChild(host);const copies=copyList();
  try{if(document.fonts)await document.fonts.ready;await Promise.all([...host.querySelectorAll("img")].map(im=>im.complete?0:new Promise(r=>im.onload=im.onerror=r)));
-  const doc=new window.jspdf.jsPDF({unit:"mm",format:"a4",compress:true});let firstPage=true;
+  const doc=new window.jspdf.jsPDF({unit:"mm",format:"a4",compress:true});let firstPage=true;const hasFont=await pdfFont(doc);
   for(const copy of copies){
    host.innerHTML=paperHTML(INV,CO,copy);
    await Promise.all([...host.querySelectorAll("img")].map(im=>im.complete?0:new Promise(r=>im.onload=im.onerror=r)));
    const cv=await html2canvas(host.firstElementChild,{scale:2,backgroundColor:"#fff",logging:false,useCORS:true}),pageH=Math.floor(cv.width*297/210);
-   for(let y=0,first=true;y<cv.height;y+=pageH,first=false){const h=Math.min(pageH,cv.height-y);if(!first&&h<60)break;const pc=document.createElement("canvas");pc.width=cv.width;pc.height=pageH;const x=pc.getContext("2d");x.fillStyle="#fff";x.fillRect(0,0,pc.width,pc.height);x.drawImage(cv,0,y,cv.width,h,0,0,cv.width,h);if(!firstPage)doc.addPage();firstPage=false;doc.addImage(pc.toDataURL("image/jpeg",.93),"JPEG",0,0,210,297)}
+   const tl=hasFont?textRuns(host.firstElementChild):null,pageHpx=tl?tl.width*297/210:0;let pi=0;
+   for(let y=0,first=true;y<cv.height;y+=pageH,first=false,pi++){const h=Math.min(pageH,cv.height-y);if(!first&&h<60)break;const pc=document.createElement("canvas");pc.width=cv.width;pc.height=pageH;const x=pc.getContext("2d");x.fillStyle="#fff";x.fillRect(0,0,pc.width,pc.height);x.drawImage(cv,0,y,cv.width,h,0,0,cv.width,h);if(!firstPage)doc.addPage();firstPage=false;doc.addImage(pc.toDataURL("image/jpeg",.93),"JPEG",0,0,210,297);if(tl)addTextLayer(doc,tl.runs,tl.width,pi,pageHpx)}
   }
   await saveBlob(doc.output("blob"),(INV.no||"invoice").replace(/[\/\\\s]+/g,"-")+(copies.length>1?"":"-"+copies[0].toLowerCase())+".pdf");markUsed(INV.no,INV.date);
  }catch(e){console.error(e);toast("Couldn't make the PDF — try Print → Save as PDF")}finally{host.remove()}

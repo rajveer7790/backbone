@@ -32,7 +32,8 @@
   </div>
 
   <div id="main" hidden>
-    <div class="tiles t4">
+    <div class="tiles t4 t5">
+      <div class="tile"><span>Total buy (incl. GST)</span><b id="tBuy">—</b><small class="note" id="tBuyNote"></small></div>
       <div class="tile"><span>Total sales (incl. GST)</span><b id="tSales">—</b></div>
       <div class="tile"><span>Payments received</span><b id="tPaid">—</b></div>
       <div class="tile warn"><span>Pending payment</span><b id="tPend">—</b></div>
@@ -73,8 +74,14 @@ function billSt(rs){const s=rs.reduce((a,r)=>a+n(r.sell),0),p=rs.reduce((a,r)=>a
 const sw=(b,k,on,lbl,yesFirst)=>{const y=`<button class="${on?"on yes":""}" data-a="flag" data-k="${k}" data-b="${esc(b)}" data-v="Yes">Yes</button>`,no=`<button class="${on?"":"on no"}" data-a="flag" data-k="${k}" data-b="${esc(b)}" data-v="No">No</button>`;
  return `<span class="swi"><span class="swl">${lbl}</span><div class="seg yn">${yesFirst?y+no:no+y}</div></span>`};
 function bills(){const m=new Map();ROWS.forEach(r=>{const k=r.bill||"(no bill no.)";if(!m.has(k))m.set(k,[]);m.get(k).push(r)});return[...m.entries()]}
+/* totals row for the bills currently shown (follows search + filter) */
+function foot(list){const rs=list.flatMap(([,x])=>x),S=k=>rs.reduce((a,r)=>a+n(r[k]),0);
+ const itc=rs.reduce((a,r)=>a+(isNum(r.itc)?Number(r.itc):isNum(r.buy)&&!/shipping/i.test(r.product)?r.buy*18/118:0),0);
+ return `<tfoot><tr><td class="l" colspan="3">Total · ${list.length} bill${list.length>1?"s":""}</td><td>${money(S("buy"))}</td><td>${money(itc)}</td><td>${money(S("sell"))}</td><td>${money(S("outGst"))}</td><td>${money(S("profit"))}</td><td>${money(S("paid"))}</td></tr></tfoot>`}
 function draw(){
  let sales=0,paid=0,profit=0,missing=0,pend=0;
+ let buy=0,nobuy=0;ROWS.forEach(r=>{if(isNum(r.buy))buy+=Number(r.buy);else if(r.bill&&!/shipping|round-off/i.test(r.product))nobuy++});
+ $("#tBuy").textContent=money(buy);$("#tBuyNote").textContent=nobuy?`${nobuy} row${nobuy>1?"s":""} without buy price`:"";
  ROWS.forEach(r=>{sales+=n(r.sell);paid+=n(r.paid);if(isNum(r.profit))profit+=Number(r.profit);else if(r.bill)missing++});
  bills().forEach(([b,rs])=>{const s=rs.reduce((a,r)=>a+n(r.sell),0),p=rs.reduce((a,r)=>a+n(r.paid),0);if(p<s-0.005)pend+=s-p});
  $("#tSales").textContent=money(sales);$("#tPaid").textContent=money(paid);$("#tPend").textContent=money(pend);
@@ -86,8 +93,8 @@ function draw(){
  const cell=(v,warn)=>isNum(v)?money(v):(warn?'<span class="miss">add</span>':"—");
  $("#list").innerHTML=`<table class="trt"><thead><tr><th class="l">Product</th><th>Qty</th><th class="l">Platform</th><th>Buy (incl. GST)</th><th>Input GST</th><th>Selling (incl. GST)</th><th>Output GST</th><th>Profit</th><th>Paid</th></tr></thead><tbody>`+
  list.map(([b,rs])=>{const{s,p,st,sub,gst,paid}=billSt(rs),cls=st.toLowerCase().replace(/\s+/g,"-");
-  return `<tr class="bh"><td colspan="9"><div class="bhw"><b>${esc(b)}</b><span class="muted">${dmy(rs[0].date)}</span><span class="pill ${cls}">${esc(st)}</span><span class="sp"></span><span>Bill ${money(s)}${st==="Part received"?` · Paid ${money(p)}`:""}</span><span class="sws">${sw(b,"submitted",sub,"Bill submitted")}${sw(b,"paid",paid,"Payment received")}${sw(b,"gst",gst,"GST applied",1)}</span><button class="btn sm" data-a="addto" data-b="${esc(b)}">+ Row</button></div></td></tr>`+
-  rs.map(r=>{const adj=/round-off|shipping/i.test(r.product);return `<tr class="rw" data-a="edit" data-id="${esc(r.id)}"><td class="l">${esc(r.product)}</td><td>${esc(r.qty)}</td><td class="l">${esc(r.platform)||'<span class="muted">—</span>'}</td><td>${cell(r.buy,!adj)}</td><td>${cell(r.itc,!adj)}</td><td>${cell(r.sell)}</td><td>${cell(r.outGst)}</td><td class="${n(r.profit)<0?"neg":""}">${isNum(r.profit)?money(r.profit):"—"}</td><td>${isNum(r.paid)?money(r.paid):""}</td></tr>`}).join("")}).join("")+`</tbody></table>`;
+  return `<tr class="bh"><td colspan="9"><div class="bhw"><b>${esc(b)}</b><span class="muted">${dmy(rs[0].date)}</span><span class="pill ${cls}">${esc(st)}</span><span class="sp"></span><span class="bsum"><span class="muted">Buy</span> ${money(rs.reduce((a,r)=>a+n(r.buy),0))} · <span class="muted">Sell</span> ${money(s)}${st==="Part received"?` · <span class="muted">Paid</span> ${money(p)}`:""}</span><span class="sws">${sw(b,"submitted",sub,"Bill submitted")}${sw(b,"paid",paid,"Payment received")}${sw(b,"gst",gst,"GST applied",1)}</span><button class="btn sm" data-a="addto" data-b="${esc(b)}">+ Row</button></div></td></tr>`+
+  rs.map(r=>{const adj=/round-off|shipping/i.test(r.product);return `<tr class="rw" data-a="edit" data-id="${esc(r.id)}"><td class="l">${esc(r.product)}</td><td>${esc(r.qty)}</td><td class="l">${esc(r.platform)||'<span class="muted">—</span>'}</td><td>${cell(r.buy,!adj)}</td><td>${cell(r.itc,!adj)}</td><td>${cell(r.sell)}</td><td>${cell(r.outGst)}</td><td class="${n(r.profit)<0?"neg":""}">${isNum(r.profit)?money(r.profit):"—"}</td><td>${isNum(r.paid)?money(r.paid):""}</td></tr>`}).join("")}).join("")+`</tbody>${foot(list)}</table>`;
 }
 
 function fld(l,k,v,o={}){return `<label class="fld${o.full?" full":""}"><span>${l}</span><input data-k="${k}" ${o.type?`type="${o.type}"`:'type="text"'} ${o.num?'inputmode="decimal"':""} value="${esc(v??"")}" placeholder="${esc(o.ph||"")}"></label>`}

@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bills — Backbone First LLP</title>
+<link rel="stylesheet" href="style.css">
+<script src="tracker-api.js"></script>
+</head>
+<body>
+<header class="bar">
+  <nav class="tabsnav"><a href="index.html">Tax Invoice</a><a href="calc.html">Calculator</a><a href="tracker.html">Tracker</a><a href="bills.html" class="on">Bills</a></nav>
+  <div class="acts" id="acts">
+    <button class="btn" data-a="refresh">↻ Refresh</button>
+    <a class="btn" id="openDrive" target="_blank" rel="noopener" hidden>Open Drive folder</a>
+    <button class="btn" data-a="capack">⬇ CA pack</button>
+    <button class="btn pri" data-a="new">+ Upload bill</button>
+  </div>
+</header>
+
+<div class="trk">
+  <div class="card setup" id="setup" hidden>
+    <h3>Connect your Google Sheet first</h3>
+    <p class="hint" style="margin-top:0">Open the <a href="tracker.html">Tracker</a> tab, tap ⚙ Settings and paste your web app URL and key. Bills use the same connection.</p>
+  </div>
+
+  <div id="main" hidden>
+    <div class="toolbar">
+      <div class="seg" id="kind"><button class="on" data-k="sales">Sales bills</button><button data-k="purchases">Purchase bills</button></div>
+      <label class="fld inl"><select id="fy"></select></label>
+      <label class="fld inl"><select id="mon"></select></label>
+      <input class="search" id="q" placeholder="Search bill no., customer, vendor…">
+    </div>
+    <div class="tiles t6" id="tiles"></div>
+    <div class="banner" id="banner" hidden></div>
+    <div class="card tbl" id="list"><div class="hint">Loading…</div></div>
+  </div>
+</div>
+
+<input type="file" id="pick" accept="application/pdf,image/*" hidden>
+<input type="file" id="cam" accept="image/*" capture="environment" hidden>
+<div class="dscrim" id="dscrim" data-a="close"></div>
+<aside class="drawer" id="drawer" aria-label="Bill"></aside>
+
+<script>
+const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
+const esc=s=>String(s??"").replace(/[&<>"']/g,m=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[m]));
+const isNum=v=>v!==""&&v!==null&&v!==undefined&&isFinite(Number(v));
+const n=v=>isNum(v)?Number(v):0,r2=v=>Math.round(n(v)*100)/100;
+const money=v=>"₹ "+n(v).toLocaleString("en-IN",{minimumFractionDigits:2,maximumFractionDigits:2});
+const dmy=s=>{if(!s)return"—";const[y,m,d]=String(s).split("-");return d?`${d}/${m}/${y}`:s};
+const isoD=d=>d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");
+const today=()=>isoD(new Date());
+const OUR_GSTIN="08AAYFB3810D1ZH",OUR_STATE="08";
+const MON=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+const fyOf=s=>{const m=String(s||"").match(/^(\d{4})-(\d{2})/);if(!m)return"";const a=+m[2]>=4?+m[1]:+m[1]-1;return a+"-"+String((a+1)%100).padStart(2,"0")};
+const GSTIN_RE=/\b\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]\b/;
+let SALES=[],PUR=[],ROWS=[],DRIVE="",KIND="sales",EDIT=null,FILE=null,DELARM=0,TOUCHED=new Set();
+function toast(m){let t=$(".toast");if(!t){t=document.createElement("div");t.className="toast";document.body.appendChild(t)}t.textContent=m;clearTimeout(t._t);t._t=setTimeout(()=>t.remove(),3200)}
+
+/* ---------- load ---------- */
+async function load(){try{const d=await Tracker.call("listAll");take(d);fillFilters();draw()}catch(e){$("#list").innerHTML=`<div class="err">${esc(e.message)}</div>`}}
+function take(d){if(d.sales)SALES=d.sales;if(d.purchases)PUR=d.purchases;if(d.rows)ROWS=d.rows;if(d.driveUrl){DRIVE=d.driveUrl;$("#openDrive").href=DRIVE;$("#openDrive").hidden=false}}
+function fillFilters(){const fys=[...new Set([fyOf(today()),...SALES.map(s=>fyOf(s.date)),...PUR.map(p=>fyOf(p.date))].filter(Boolean))].sort().reverse();
+ const cur=$("#fy").value||fys[0];$("#fy").innerHTML=`<option value="all">All years</option>`+fys.map(f=>`<option value="${f}">FY ${f}</option>`).join("");$("#fy").value=fys.includes(cur)||cur==="all"?cur:fys[0];
+ const m=$("#mon").value||"all";$("#mon").innerHTML=`<option value="all">All months</option>`+[4,5,6,7,8,9,10,11,12,1,2,3].map(i=>`<option value="${i}">${MON[i-1]}</option>`).join("")+`<option value="q1">Q1 Apr–Jun</option><option value="q2">Q2 Jul–Sep</option><option value="q3">Q3 Oct–Dec</option><option value="q4">Q4 Jan–Mar</option>`;$("#mon").value=m}
+function inPeriod(date){const fy=$("#fy").value,m=$("#mon").value;if(fy!=="all"&&fyOf(date)!==fy)return false;if(m==="all")return true;if(!date)return false;
+ const mo=+String(date).slice(5,7);if(m[0]==="q"){const q={q1:[4,5,6],q2:[7,8,9],q3:[10,11,12],q4:[1,2,3]}[m];return q.includes(mo)}return mo===+m}
+const sTax=s=>n(s.cgst)+n(s.sgst)+n(s.igst),pTax=p=>n(p.cgst)+n(p.sgst)+n(p.igst);
+
+/* ---------- draw ---------- */
+function draw(){const q=$("#q").value.trim().toLowerCase();
+ const S=SALES.filter(s=>inPeriod(s.date)),P=PUR.filter(p=>inPeriod(p.date));
+ const sal=S.reduce((a,s)=>a+n(s.taxable),0),out=S.reduce((a,s)=>a+sTax(s),0);
+ const stock=P.filter(p=>p.category==="Stock for resale").reduce((a,p)=>a+n(p.taxable),0),exp=P.filter(p=>p.category==="Expense").reduce((a,p)=>a+n(p.taxable),0);
+ const itc=P.filter(p=>p.itc!=="No").reduce((a,p)=>a+pTax(p),0);
+ $("#tiles").innerHTML=[["Sales (before GST)",sal],["Output GST",out],["Stock bought",stock],["Expenses",exp],["Input GST you can claim",itc],["GST to pay",out-itc,"warn"],["Profit before tax",sal-stock-exp,"main"]]
+  .map(([l,v,c])=>`<div class="tile ${c||""}"><span>${l}</span><b>${money(v)}</b></div>`).join("");
+ // bills in the Tracker that aren't in the Sales Register yet
+ const have=new Set(SALES.map(s=>s.no)),miss=[...new Set(ROWS.map(r=>r.bill).filter(b=>b&&!have.has(b)))];
+ $("#banner").hidden=KIND!=="sales"||!miss.length;
+ $("#banner").innerHTML=miss.length?`<b>${miss.length} bill${miss.length>1?"s":""} in the Tracker ${miss.length>1?"aren't":"isn't"} in the Sales Register:</b> ${miss.map(esc).join(", ")} <button class="btn sm pri" data-a="backfill">Add ${miss.length>1?"them":"it"}</button>`:"";
+ if(KIND==="sales"){const L=S.filter(s=>!q||[s.no,s.customer,s.gstin,s.hsn].join(" ").toLowerCase().includes(q));
+  $("#list").innerHTML=L.length?`<table class="trt bills"><thead><tr><th class="l">Invoice</th><th class="l">Date</th><th class="l">Customer</th><th class="l">GSTIN</th><th>Before GST</th><th>GST</th><th>Total</th><th class="c">Bill file</th></tr></thead><tbody>${L.map(s=>`<tr data-a="editsale" data-id="${esc(s.no)}">
+   <td class="l"><b>${esc(s.no)}</b></td><td class="l">${dmy(s.date)}</td><td class="l">${esc(s.customer)}</td><td class="l mono">${esc(s.gstin)||'<span class="miss">add</span>'}</td>
+   <td>${money(s.taxable)}</td><td>${money(sTax(s))}</td><td><b>${money(s.total)}</b></td><td class="c">${s.file?`<a class="btn sm" href="${esc(s.file)}" target="_blank" rel="noopener" data-stop>Open</a>`:`<button class="btn sm warnb" data-a="attach" data-id="${esc(s.no)}">Attach</button>`}</td></tr>`).join("")}</tbody>
+   <tfoot><tr><td class="l" colspan="4">Total · ${L.length} bill${L.length===1?"":"s"}</td><td>${money(L.reduce((a,s)=>a+n(s.taxable),0))}</td><td>${money(L.reduce((a,s)=>a+sTax(s),0))}</td><td>${money(L.reduce((a,s)=>a+n(s.total),0))}</td><td></td></tr></tfoot></table>`
+   :`<div class="empty"><b>No sales bills here yet.</b><span>On the Tax Invoice tab, tap <b>⇪ Upload to Drive</b>, or tap <b>+ Upload bill</b> to add a PDF from your device.</span></div>`}
+ else{const L=P.filter(p=>!q||[p.vendor,p.invNo,p.gstin,p.desc,p.forBill,p.category].join(" ").toLowerCase().includes(q));
+  $("#list").innerHTML=L.length?`<table class="trt bills"><thead><tr><th class="l">Date</th><th class="l">Vendor</th><th class="l">Their bill no.</th><th class="l">Type</th><th>Before GST</th><th>GST</th><th>Total</th><th class="c">Claim GST</th><th class="l">For bill</th><th class="c">Bill file</th></tr></thead><tbody>${L.map(p=>`<tr data-a="editpur" data-id="${esc(p.id)}">
+   <td class="l">${dmy(p.date)}</td><td class="l"><b>${esc(p.vendor)}</b>${p.desc?`<br><small class="muted">${esc(p.desc)}</small>`:""}</td><td class="l mono">${esc(p.invNo)}</td><td class="l"><span class="pill cat-${p.category==="Expense"?"exp":p.category==="Asset"?"ast":"stk"}">${esc(p.category==="Stock for resale"?"Stock":p.category)}</span></td>
+   <td>${money(p.taxable)}</td><td>${money(pTax(p))}</td><td><b>${money(p.total)}</b></td><td class="c">${p.itc==="No"?'<span class="muted">No</span>':"Yes"}</td><td class="l">${esc(p.forBill)||"—"}</td>
+   <td class="c">${p.file?`<a class="btn sm" href="${esc(p.file)}" target="_blank" rel="noopener" data-stop>Open</a>`:`<span class="miss">no file</span>`}</td></tr>`).join("")}</tbody>
+   <tfoot><tr><td class="l" colspan="4">Total · ${L.length} bill${L.length===1?"":"s"}</td><td>${money(L.reduce((a,p)=>a+n(p.taxable),0))}</td><td>${money(L.reduce((a,p)=>a+pTax(p),0))}</td><td>${money(L.reduce((a,p)=>a+n(p.total),0))}</td><td colspan="3"></td></tr></tfoot></table>`
+   :`<div class="empty"><b>No purchase bills here yet.</b><span>Tap <b>+ Upload bill</b> to add a bill from Amazon, Robu, element14, a courier, etc. You can pick a PDF or take a photo.</span></div>`}}
+
+/* ---------- drawer helpers ---------- */
+function openDrawer(html){$("#drawer").innerHTML=html;$("#drawer").classList.add("open");$("#dscrim").classList.add("open")}
+function closeDrawer(){$("#drawer").classList.remove("open");$("#dscrim").classList.remove("open");EDIT=null;FILE=null;DELARM=0}
+const fld=(l,k,v,o={})=>`<label class="fld${o.full?" full":""}"><span>${l}</span>${o.opts?`<select data-k="${k}">${o.opts.map(x=>{const[val,txt]=Array.isArray(x)?x:[x,x];return`<option value="${esc(val)}" ${String(v)===String(val)?"selected":""}>${esc(txt)}</option>`}).join("")}</select>`
+ :`<input data-k="${k}" value="${esc(v??"")}" ${o.num?'inputmode="decimal"':""} ${o.type?`type="${o.type}"`:""} ${o.ph?`placeholder="${esc(o.ph)}"`:""} ${o.list?`list="${o.list}"`:""}>`}${o.hint?`<small class="fhint" data-h="${k}">${o.hint}</small>`:""}</label>`;
+const val=k=>{const e=$(`#drawer [data-k="${k}"]`);return e?e.value.trim():""};
+const setv=(k,v)=>{const e=$(`#drawer [data-k="${k}"]`);if(e)e.value=v};
+const fileBox=(cur)=>`<div class="filebox"><div class="fb-cur" id="fbCur">${cur?`Current file: <a href="${esc(cur)}" target="_blank" rel="noopener">open</a>`:"No file attached yet"}</div>
+ <div class="fb-btns"><button class="btn" data-a="pick">📄 Choose PDF / image</button><button class="btn" data-a="cam">📷 Take photo</button></div><div class="fb-new" id="fbNew"></div></div>`;
+
+/* ---------- files from the device ---------- */
+const MAXB=15*1024*1024;
+async function prepFile(f){
+ if(/^image\//.test(f.type)&&f.size>1.2e6){const img=await new Promise((ok,no)=>{const i=new Image();i.onload=()=>ok(i);i.onerror=no;i.src=URL.createObjectURL(f)});
+  const s=Math.min(1,2200/Math.max(img.width,img.height)),c=document.createElement("canvas");c.width=Math.round(img.width*s);c.height=Math.round(img.height*s);c.getContext("2d").drawImage(img,0,0,c.width,c.height);
+  const b=await new Promise(ok=>c.toBlob(ok,"image/jpeg",.85));f=new File([b],f.name.replace(/\.\w+$/,"")+".jpg",{type:"image/jpeg"})}
+ if(f.size>MAXB)throw new Error("That file is over 15 MB — please pick a smaller one");
+ return f}
+const b64=f=>new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(String(r.result).split(",")[1]);r.onerror=no;r.readAsDataURL(f)});
+async function onFile(f){if(!f)return;try{FILE=await prepFile(f);$("#fbNew").innerHTML=`New file: <b>${esc(FILE.name)}</b> (${(FILE.size/1024).toFixed(0)} KB)`;
+ if(EDIT&&EDIT.kind==="pur"&&FILE.type==="application/pdf")prefillFromPdf(FILE)}catch(e){toast(e.message)}}
+$("#pick").addEventListener("change",e=>{onFile(e.target.files[0]);e.target.value=""});
+$("#cam").addEventListener("change",e=>{onFile(e.target.files[0]);e.target.value=""});
+
+/* read a text PDF (Amazon, Robu, element14…) and fill what it can */
+let PDFJS=null;
+const loadPdfJs=()=>PDFJS||(PDFJS=new Promise((ok,no)=>{const s=document.createElement("script");s.src="lib/pdf.min.js";s.onload=()=>{pdfjsLib.GlobalWorkerOptions.workerSrc="lib/pdf.worker.min.js";ok()};s.onerror=()=>{PDFJS=null;no(new Error("pdf reader didn't load"))};document.head.appendChild(s)}));
+async function pdfText(file){await loadPdfJs();const doc=await pdfjsLib.getDocument({data:await file.arrayBuffer()}).promise;let t="";
+ for(let i=1;i<=Math.min(doc.numPages,4);i++){const c=await(await doc.getPage(i)).getTextContent();t+=c.items.map(x=>x.str+(x.hasEOL?"\n":" ")).join("")+"\n"}return t}
+const amt=s=>Number(String(s).replace(/[,\s]/g,""));
+function parseBill(t){const o={},T=t.replace(/[ \t]+/g," ");
+ const gs=[...new Set((T.toUpperCase().match(new RegExp(GSTIN_RE.source,"g"))||[]))].filter(g=>g!==OUR_GSTIN);if(gs[0])o.gstin=gs[0];
+ let m=T.match(/(?:Invoice|Bill|Tax Invoice)\s*(?:No\.?|Number|#)\s*[:\-]?\s*([A-Z0-9][A-Z0-9\/\-]{3,})/i);if(m)o.invNo=m[1];
+ const D="\\s*[:\\-]?\\s*(\\d{1,2})[.\\/\\-](\\d{1,2})[.\\/\\-](\\d{2,4})";
+ m=T.match(new RegExp("Invoice\\s*Date"+D,"i"))||T.match(new RegExp("Bill\\s*Date"+D,"i"))||T.match(new RegExp("(?<!Order\\s*)Date"+D,"i"))||T.match(new RegExp("Date"+D,"i"));
+ if(m){let y=+m[3];if(y<100)y+=2000;o.date=y+"-"+String(m[2]).padStart(2,"0")+"-"+String(m[1]).padStart(2,"0")}
+ else{m=T.match(/Date\s*[:\-]?\s*(\d{1,2})[ \-]([A-Za-z]{3})[A-Za-z]*[ \-,]+(\d{4})/i);if(m){const mi=MON.findIndex(x=>x.toLowerCase()===m[2].toLowerCase());if(mi>=0)o.date=m[3]+"-"+String(mi+1).padStart(2,"0")+"-"+String(m[1]).padStart(2,"0")}}
+ m=T.match(/Sold\s*By\s*:?\s*\n?\s*([^\n,*]{3,60})/i)||T.match(/^\s*([A-Z][A-Za-z0-9&.\- ]{3,60}(?:Pvt\.?\s*Ltd\.?|Private Limited|LLP|Limited|Ltd\.?|Enterprises|Traders|Technologies))/m);if(m)o.vendor=m[1].trim();
+ const tots=T.split("\n").filter(l=>/grand\s*total|total\s*amount|invoice\s*(?:total|value)|amount\s*payable|net\s*amount|\btotal\b/i.test(l)&&!/words/i.test(l))
+  .flatMap(l=>[...l.matchAll(/(?:₹|Rs\.?|INR)?\s*(\d{1,3}(?:,\d{2,3})*(?:\.\d{2})|\d+\.\d{2})/g)].map(x=>amt(x[1]))).filter(v=>v>0);
+ if(tots.length)o.total=Math.max(...tots);
+ return o}
+async function prefillFromPdf(f){try{toast("Reading the bill…");const o=parseBill(await pdfText(f)),got=[];
+  const put=(k,v,l)=>{if(v&&(!val(k)||!TOUCHED.has(k))){setv(k,v);got.push(l)}};
+  put("vendor",o.vendor,"vendor");put("gstin",o.gstin,"GSTIN");put("invNo",o.invNo,"bill no.");put("date",o.date,"date");
+  if(o.total&&(!val("total")||!TOUCHED.has("total"))){setv("total",o.total.toFixed(2));got.push("total");fromTotal()}
+  splitTax();toast(got.length?"Filled from the PDF: "+got.join(", ")+" — please check":"Couldn't read details from this PDF — please type them")}
+ catch(e){toast("Couldn't read this PDF — please type the details")}}
+
+/* ---------- purchase form ---------- */
+const CATS=[["Stock for resale","Stock for resale (you sell it on)"],["Expense","Expense (courier, software, travel, rent…)"],["Asset","Asset (tools, computer, machine)"]];
+const PAY=["","Card","UPI","Bank transfer","Cash","Not paid yet"];
+function purForm(p){EDIT={kind:"pur",id:p.id||""};FILE=null;DELARM=0;TOUCHED=new Set(p.id?["vendor","gstin","invNo","date","total"]:[]);
+ openDrawer(`<div class="dh"><div><b>${p.id?"Edit purchase bill":"Add a purchase bill"}</b><small>Stock, expenses or assets</small></div><button class="btn sm" data-a="close">✕</button></div>
+ ${fileBox(p.file)}
+ <div class="grid g2">
+  ${fld("Bill date","date",p.date||today(),{type:"date"})}${fld("Type","category",p.category||"Stock for resale",{opts:CATS})}
+  ${fld("Vendor (seller)","vendor",p.vendor,{full:1,ph:"e.g. Robu.in, Amazon seller, Delhivery"})}
+  ${fld("Vendor GSTIN","gstin",p.gstin,{ph:"blank if none",hint:""})}${fld("Their bill / invoice no.","invNo",p.invNo)}
+  ${fld("What was bought","desc",p.desc,{full:1,ph:"e.g. 5× AD7747 ADC"})}
+  ${fld("Amount before GST","taxable",p.taxable,{num:1})}${fld("GST rate","rate",p.rate===""||p.rate===undefined?"18":p.rate,{opts:["0","5","12","18","28"].map(g=>[g,g+"%"])})}
+  ${fld("CGST","cgst",p.cgst,{num:1})}${fld("SGST","sgst",p.sgst,{num:1})}
+  ${fld("IGST","igst",p.igst,{num:1})}${fld("Bill total (incl. GST)","total",p.total,{num:1,hint:"Type the total and the rest fills in"})}
+  ${fld("Can you claim this GST (ITC)?","itc",p.itc||"Yes",{opts:[["Yes","Yes — bill has our GSTIN"],["No","No"]]})}${fld("Paid by","paidVia",p.paidVia||"",{opts:PAY.map(x=>[x,x||"—"])})}
+  ${fld("For which sales bill (optional)","forBill",p.forBill,{list:"billNos",ph:"e.g. BF/26-27/0006",full:1})}
+ </div><datalist id="billNos">${[...new Set([...SALES.map(s=>s.no),...ROWS.map(r=>r.bill)])].filter(Boolean).sort().reverse().map(b=>`<option value="${esc(b)}">`).join("")}</datalist>
+ <div class="err" id="fErr"></div>
+ <div class="dfoot">${p.id?`<button class="btn danger" data-a="delpur">Delete</button>`:""}<span style="flex:1"></span><button class="btn" data-a="close">Cancel</button><button class="btn pri" data-a="savepur">Save bill</button></div>`)}
+function intraOf(){const g=val("gstin").toUpperCase();return !g||g.slice(0,2)===OUR_STATE}
+function splitTax(){const tx=n(val("taxable")),rt=n(val("rate")),tax=r2(tx*rt/100);if(!isNum(val("taxable")))return;
+ if(intraOf()){setv("cgst",r2(tax/2).toFixed(2));setv("sgst",r2(tax-r2(tax/2)).toFixed(2));setv("igst","0.00")}else{setv("cgst","0.00");setv("sgst","0.00");setv("igst",tax.toFixed(2))}
+ setv("total",r2(tx+tax).toFixed(2))}
+function fromTotal(){const t=n(val("total")),rt=n(val("rate"));if(!isNum(val("total")))return;setv("taxable",r2(t/(1+rt/100)).toFixed(2))}
+addEventListener("input",e=>{const k=e.target.dataset&&e.target.dataset.k;if(!EDIT||EDIT.kind!=="pur"||!k)return;TOUCHED.add(k);
+ if(k==="taxable"||k==="rate"||k==="gstin")splitTax();
+ if(k==="total"){fromTotal();const tx=n(val("taxable")),rt=n(val("rate")),tax=r2(n(val("total"))-tx);
+  if(intraOf()){setv("cgst",r2(tax/2).toFixed(2));setv("sgst",r2(tax-r2(tax/2)).toFixed(2));setv("igst","0.00")}else{setv("cgst","0.00");setv("sgst","0.00");setv("igst",tax.toFixed(2))}}
+ if(k==="category"&&e.target.value!=="Stock for resale"&&!val("forBill"))0});
+addEventListener("change",e=>{if(EDIT&&EDIT.kind==="pur"&&(e.target.dataset.k==="rate"||e.target.dataset.k==="gstin"))splitTax()});
+async function savePur(btn,opt={}){const force=!!opt.dup;const p={id:EDIT.id,date:val("date"),category:val("category"),vendor:val("vendor"),gstin:val("gstin").toUpperCase(),invNo:val("invNo"),desc:val("desc"),
+ taxable:val("taxable"),rate:val("rate"),cgst:val("cgst"),sgst:val("sgst"),igst:val("igst"),total:val("total"),itc:val("itc"),paidVia:val("paidVia"),forBill:val("forBill")};
+ const er=m=>{$("#fErr").innerHTML=m;return false};
+ if(!p.vendor)return er("Add the vendor name");if(!p.date)return er("Add the bill date");if(!isNum(p.total))return er("Add the bill total");
+ if(p.gstin&&!GSTIN_RE.test(p.gstin))return er("That GSTIN doesn't look right (15 characters, like 29ABCDE1234F1Z5)");
+ if(p.itc==="Yes"&&!p.gstin&&n(p.cgst)+n(p.sgst)+n(p.igst)>0)return er("To claim GST, the vendor GSTIN is needed — add it, or set “Can you claim this GST” to No");
+ if(!EDIT.id&&!FILE&&!opt.nofile)return er(`No bill file attached. Your CA will need it. <button class="btn sm" data-a="savepur-nofile">Save without file</button>`);
+ btn.disabled=true;try{const d=await Tracker.call("savePurchase",{p,force:!!force,file:FILE?{name:FILE.name,mime:FILE.type,b64:await b64(FILE)}:null});take(d);fillFilters();closeDrawer();draw();toast("Purchase bill saved"+(FILE?" to Drive":""))}
+ catch(e){if(/^DUPLICATE/.test(e.message))er(esc(e.message.replace("DUPLICATE: ",""))+` <button class="btn sm" data-a="savepur-force">Save anyway</button>`),EDIT.nofile=opt.nofile;else er(esc(e.message))}finally{btn.disabled=false}}
+
+/* ---------- sales form (upload / attach an invoice PDF from the device) ---------- */
+function saleForm(s){EDIT={kind:"sale",no:s.no||""};FILE=null;DELARM=0;
+ const fromTracker=!s.no?"":"";
+ openDrawer(`<div class="dh"><div><b>${s.no?"Sales bill "+esc(s.no):"Upload a sales bill"}</b><small>Invoice you issued</small></div><button class="btn sm" data-a="close">✕</button></div>
+ ${fileBox(s.file)}
+ <div class="grid g2">
+  ${fld("Invoice no.","no",s.no,{ph:"BF/26-27/0011",list:"billNos"})}${fld("Invoice date","date",s.date||today(),{type:"date"})}
+  ${fld("Customer","customer",s.customer,{full:1})}${fld("Customer GSTIN","gstin",s.gstin,{ph:"blank if none"})}${fld("Place of supply","pos",s.pos,{ph:"e.g. 29-Karnataka"})}
+  ${fld("Amount before GST","taxable",s.taxable,{num:1})}${fld("Invoice total","total",s.total,{num:1})}
+  ${fld("CGST","cgst",s.cgst,{num:1})}${fld("SGST","sgst",s.sgst,{num:1})}${fld("IGST","igst",s.igst,{num:1})}${fld("HSN codes","hsn",s.hsn,{ph:"e.g. 8542, 3923"})}
+ </div><datalist id="billNos">${[...new Set(ROWS.map(r=>r.bill))].filter(Boolean).sort().reverse().map(b=>`<option value="${esc(b)}">`).join("")}</datalist>
+ <p class="hint">Tip: invoices made on the Tax Invoice tab fill all of this by themselves with <b>⇪ Upload to Drive</b>.</p>
+ <div class="err" id="fErr"></div>
+ <div class="dfoot">${s.no?`<button class="btn danger" data-a="delsale">Delete</button>`:""}<span style="flex:1"></span><button class="btn" data-a="close">Cancel</button><button class="btn pri" data-a="savesale">Save bill</button></div>`)}
+/* fill a sales bill from the Tracker rows of that bill number */
+function fromTrackerRows(no){const rs=ROWS.filter(r=>r.bill===no);if(!rs.length)return null;
+ const total=rs.reduce((a,r)=>a+n(r.sell),0),tax=rs.reduce((a,r)=>a+n(r.outGst),0);
+ return{no,date:rs[0].date||"",customer:"Indian Institute of Science",gstin:"",pos:"29-Karnataka",taxable:r2(total-tax),cgst:0,sgst:0,igst:r2(tax),total:Math.round(total),round:r2(Math.round(total)-total),hsn:"",
+  items:rs.map(r=>({desc:r.product,qty:r.qty,taxable:r2(n(r.sell)-n(r.outGst)),tax:r2(r.outGst),gst:n(r.sell)-n(r.outGst)?Math.round(n(r.outGst)/(n(r.sell)-n(r.outGst))*100):0}))}}
+async function saveSaleForm(btn){const s={no:val("no"),date:val("date"),customer:val("customer"),gstin:val("gstin").toUpperCase(),pos:val("pos"),taxable:val("taxable"),total:val("total"),
+ cgst:val("cgst"),sgst:val("sgst"),igst:val("igst"),hsn:val("hsn")};const er=m=>{$("#fErr").innerHTML=m;return false};
+ if(!s.no)return er("Add the invoice number");if(!s.customer)return er("Add the customer");if(s.gstin&&!GSTIN_RE.test(s.gstin))return er("That GSTIN doesn't look right");
+ if(EDIT.no&&s.no!==EDIT.no)return er("To change the invoice number, delete this bill and add it again");
+ if(!EDIT.no&&!s.date)return er("Add the invoice date");
+ if(!EDIT.no){const t=fromTrackerRows(s.no);if(t){s.items=t.items}}
+ btn.disabled=true;try{const d=await Tracker.call("saveSale",{sale:s,file:FILE?{name:FILE.name,mime:FILE.type,b64:await b64(FILE)}:null});take(d);fillFilters();closeDrawer();draw();toast(s.no+" saved"+(FILE?" to Drive":""))}
+ catch(e){er(esc(e.message))}finally{btn.disabled=false}}
+
+/* ---------- CA pack ---------- */
+function caForm(){EDIT={kind:"ca"};const fy=fyOf(today()),a=+fy.slice(0,4),d=new Date(),y=d.getFullYear(),m=d.getMonth();
+ const q0=Math.floor(((m+9)%12)/3),qs=i=>{const sm=(3+i*3)%12,sy=sm<3?a+1:a;return[isoD(new Date(sy,sm,1)),isoD(new Date(sy,sm+3,0))]};
+ const P=[["This month",isoD(new Date(y,m,1)),isoD(new Date(y,m+1,0))],["Last month",isoD(new Date(y,m-1,1)),isoD(new Date(y,m,0))],
+  ["This quarter",...qs(q0)],["Last quarter",...(q0>0?qs(q0-1):[isoD(new Date(a-1,0,1)),isoD(new Date(a-1,3,0))])],
+  ["This FY",isoD(new Date(a,3,1)),isoD(new Date(a+1,3,0))],["Last FY",isoD(new Date(a-1,3,1)),isoD(new Date(a,3,0))]];
+ openDrawer(`<div class="dh"><div><b>CA pack</b><small>One Excel file for GST returns and income tax</small></div><button class="btn sm" data-a="close">✕</button></div>
+ <div class="xsec"><span class="xh">Period</span><div class="chips">${P.map(([l,f,t],i)=>`<button class="chip${i===4?" on":""}" data-a="capre" data-f="${f}" data-t="${t}">${l}</button>`).join("")}</div>
+ <div class="grid g2" style="margin-top:8px"><label class="fld"><span>From</span><input type="date" id="caF" value="${P[4][1]}"></label><label class="fld"><span>To</span><input type="date" id="caT" value="${P[4][2]}"></label></div></div>
+ <div class="xsec"><span class="xh">What's inside</span><ul class="inside"><li><b>Summary</b> — sales, GST collected, GST you can claim, GST to pay, profit before tax, month by month</li>
+ <li><b>Sales (GSTR-1)</b> — one row per invoice and GST rate, in the GST portal's order</li><li><b>HSN summary</b></li><li><b>Purchases</b> — stock, expenses and assets, with GST you can claim</li>
+ <li><b>To check</b> — bills with no file, missing GSTINs, Tracker bills not in the register</li></ul>
+ <p class="hint">Every row links to its bill in Google Drive. Share the Drive folder <b>${esc("Backbone First LLP - Bills")}</b> with your CA once (Viewer), and the links will open for them.</p></div>
+ <div class="err" id="fErr"></div><button class="btn pri" data-a="cago" style="width:100%;justify-content:center;margin-top:12px">⬇ Download CA pack (.xlsx)</button>`)}
+let XLSXP=null;const loadXlsx=()=>XLSXP||(XLSXP=new Promise((ok,no)=>{if(window.XLSX)return ok();const s=document.createElement("script");s.src="lib/xlsx.mini.min.js";s.onload=ok;s.onerror=()=>{XLSXP=null;no(new Error("Couldn't load the Excel library"))};document.head.appendChild(s)}));
+const dt=s=>{if(!s)return"";const[y,m,d]=s.split("-").map(Number);return new Date(y,m-1,d)};
+async function caGo(btn){const f=$("#caF").value,t=$("#caT").value;if(!f||!t||f>t){$("#fErr").textContent="Pick a valid period";return}
+ const inR=d=>d&&d>=f&&d<=t,S=SALES.filter(s=>inR(s.date)),P=PUR.filter(p=>inR(p.date));
+ btn.disabled=true;try{await loadXlsx();const wb=XLSX.utils.book_new(),link=u=>u?{t:"s",v:"Open bill",l:{Target:u}}:"";
+  const sheet=(name,head,rows,widths,moneyCols=[],dateCols=[],tot)=>{const aoa=[head,...rows];if(tot)aoa.push(tot);const ws=XLSX.utils.aoa_to_sheet(aoa,{cellDates:true});
+   for(let r=1;r<aoa.length;r++)aoa[r].forEach((v,c)=>{const a=XLSX.utils.encode_cell({r,c}),cell=ws[a];if(!cell)return;if(moneyCols.includes(c)&&cell.t==="n")cell.z="#,##0.00";if(dateCols.includes(c)&&cell.t==="d")cell.z="dd-mmm-yyyy";
+    if(v&&typeof v==="object"&&v.l){ws[a]={t:"s",v:v.v,l:v.l}}});
+   ws["!cols"]=widths.map(w=>({wch:w}));if(rows.length)ws["!autofilter"]={ref:XLSX.utils.encode_range({s:{r:0,c:0},e:{r:rows.length,c:head.length-1}})};XLSX.utils.book_append_sheet(wb,ws,name)};
+  // summary by month
+  const months=[];for(let d=dt(f);d<=dt(t);d=new Date(d.getFullYear(),d.getMonth()+1,1))months.push(d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0"));
+  const sumM=(arr,key,fn)=>arr.filter(x=>String(x.date).slice(0,7)===key).reduce((a,x)=>a+fn(x),0);
+  const sRows=months.map(k=>{const sal=sumM(S,k,s=>n(s.taxable)),cg=sumM(S,k,s=>n(s.cgst)),sg=sumM(S,k,s=>n(s.sgst)),ig=sumM(S,k,s=>n(s.igst)),
+   st=sumM(P.filter(p=>p.category==="Stock for resale"),k,p=>n(p.taxable)),ex=sumM(P.filter(p=>p.category==="Expense"),k,p=>n(p.taxable)),as=sumM(P.filter(p=>p.category==="Asset"),k,p=>n(p.taxable)),
+   itc=sumM(P.filter(p=>p.itc!=="No"),k,pTax);const [y,m]=k.split("-");return[MON[+m-1]+" "+y,r2(sal),r2(cg),r2(sg),r2(ig),r2(cg+sg+ig),r2(st),r2(ex),r2(as),r2(itc),r2(cg+sg+ig-itc),r2(sal-st-ex)]});
+  const tot=["Total",...sRows[0].slice(1).map((_,i)=>r2(sRows.reduce((a,r)=>a+r[i+1],0)))];
+  sheet("Summary",["Month","Sales (before GST)","Output CGST","Output SGST","Output IGST","Output GST","Stock bought (before GST)","Expenses (before GST)","Assets (before GST)","Input GST you can claim","GST to pay","Profit before tax"],sRows,[12,16,13,13,13,13,18,16,15,16,13,15],[1,2,3,4,5,6,7,8,9,10,11],[],tot);
+  // GSTR-1 style: one row per invoice per rate
+  const g1=[];S.forEach(s=>{const its=(s.items||[]).filter(i=>isNum(i.taxable));const by={};
+   if(its.length)its.forEach(i=>{const k=n(i.gst);(by[k]=by[k]||{tx:0,tax:0}),by[k].tx+=n(i.taxable),by[k].tax+=n(i.tax)});else{const k=n(s.taxable)?Math.round(sTax(s)/n(s.taxable)*100):0;by[k]={tx:n(s.taxable),tax:sTax(s)}}
+   const intra=n(s.igst)===0&&(n(s.cgst)+n(s.sgst))>0;
+   Object.entries(by).forEach(([rate,v])=>g1.push([s.gstin||"(no GSTIN — B2C)",s.customer,s.no,dt(s.date),r2(s.total),s.pos,"N",s.gstin?"Regular B2B":"B2C",+rate,r2(v.tx),intra?0:r2(v.tax),intra?r2(v.tax/2):0,intra?r2(v.tax-r2(v.tax/2)):0,link(s.file)]))});
+  sheet("Sales (GSTR-1)",["GSTIN of recipient","Receiver name","Invoice number","Invoice date","Invoice value","Place of supply","Reverse charge","Invoice type","Rate %","Taxable value","IGST","CGST","SGST","Bill"],g1,[20,30,16,13,13,16,8,12,7,14,11,11,11,10],[4,9,10,11,12],[3],
+   ["Total","","","",r2(S.reduce((a,s)=>a+n(s.total),0)),"","","","",r2(g1.reduce((a,r)=>a+r[9],0)),r2(g1.reduce((a,r)=>a+r[10],0)),r2(g1.reduce((a,r)=>a+r[11],0)),r2(g1.reduce((a,r)=>a+r[12],0)),""]);
+  // HSN summary
+  const H={};S.forEach(s=>{const intra=n(s.igst)===0;(s.items||[]).forEach(i=>{const k=(i.hsn||"(no HSN)")+"|"+n(i.gst);const h=H[k]=H[k]||{hsn:i.hsn||"(no HSN)",desc:i.desc,uqc:i.unit||"",qty:0,tx:0,tax:0,rate:n(i.gst),intra};h.qty+=n(i.qty);h.tx+=n(i.taxable);h.tax+=n(i.tax)})});
+  sheet("HSN summary",["HSN","Description","UQC","Total quantity","Rate %","Taxable value","IGST","CGST","SGST","Total value"],Object.values(H).map(h=>[h.hsn,h.desc,h.uqc,h.qty,h.rate,r2(h.tx),h.intra?0:r2(h.tax),h.intra?r2(h.tax/2):0,h.intra?r2(h.tax-r2(h.tax/2)):0,r2(h.tx+h.tax)]),[12,36,8,12,7,14,11,11,11,13],[5,6,7,8,9]);
+  // purchases
+  sheet("Purchases",["Bill date","Vendor","Vendor GSTIN","Their bill no.","Type","What was bought","Before GST","GST %","CGST","SGST","IGST","Total","Claim GST (ITC)","Paid by","For sales bill","Bill"],
+   P.map(p=>[dt(p.date),p.vendor,p.gstin,p.invNo,p.category,p.desc,r2(p.taxable),n(p.rate),r2(p.cgst),r2(p.sgst),r2(p.igst),r2(p.total),p.itc||"Yes",p.paidVia,p.forBill,link(p.file)]),
+   [12,28,18,16,15,30,12,7,10,10,10,12,10,12,15,10],[6,8,9,10,11],[0],["Total","","","","","",r2(P.reduce((a,p)=>a+n(p.taxable),0)),"",r2(P.reduce((a,p)=>a+n(p.cgst),0)),r2(P.reduce((a,p)=>a+n(p.sgst),0)),r2(P.reduce((a,p)=>a+n(p.igst),0)),r2(P.reduce((a,p)=>a+n(p.total),0)),"","","",""]);
+  // to check
+  const C=[];S.forEach(s=>{if(!s.file)C.push(["Sales bill",s.no,dmy(s.date),"No PDF in Drive — attach it on the Bills page"]);if(!s.gstin)C.push(["Sales bill",s.no,dmy(s.date),"Customer GSTIN missing (needed for B2B in GSTR-1)"])});
+  P.forEach(p=>{const w=p.vendor+" "+p.invNo;if(!p.file)C.push(["Purchase bill",w,dmy(p.date),"No bill file in Drive"]);if(p.itc!=="No"&&!p.gstin)C.push(["Purchase bill",w,dmy(p.date),"GST claimed but vendor GSTIN missing"]);if(!p.invNo)C.push(["Purchase bill",w,dmy(p.date),"Vendor's bill number missing"])});
+  const have=new Set(SALES.map(s=>s.no));[...new Set(ROWS.filter(r=>inR(r.date)&&!have.has(r.bill)).map(r=>r.bill))].forEach(b=>C.push(["Tracker",b,"","In the Tracker but not in the Sales Register"]));
+  sheet("To check",["Where","Bill","Date","What to fix"],C.length?C:[["—","—","—","Nothing to fix 🎉"]],[14,30,12,60]);
+  const ws0=wb.Sheets["Summary"];XLSX.utils.sheet_add_aoa(ws0,[[],["Period",dmy(f)+" to "+dmy(t)],["Company","Backbone First LLP · GSTIN "+OUR_GSTIN],["Bills folder",DRIVE?{t:"s",v:"Open in Google Drive",l:{Target:DRIVE}}:"—"]],{origin:-1});
+  if(DRIVE){const r=XLSX.utils.decode_range(ws0["!ref"]).e.r;ws0[XLSX.utils.encode_cell({r,c:1})]={t:"s",v:"Open in Google Drive",l:{Target:DRIVE}}}
+  XLSX.writeFile(wb,`Backbone-CA-pack_${f}_to_${t}.xlsx`,{compression:true});closeDrawer();toast(`CA pack downloaded · ${S.length} sales, ${P.length} purchases`)}
+ catch(e){$("#fErr").textContent=e.message}finally{btn.disabled=false}}
+
+/* ---------- clicks ---------- */
+addEventListener("click",async e=>{if(e.target.closest("[data-stop]"))return;const t=e.target.closest("[data-a]");if(!t)return;const a=t.dataset.a;
+ if(a==="close")closeDrawer();
+ if(a==="refresh")load();
+ if(a==="new"){if(KIND==="sales")saleForm({});else purForm({})}
+ if(a==="editsale"){const s=SALES.find(x=>x.no===t.dataset.id);if(s)saleForm(s)}
+ if(a==="attach"){e.stopPropagation();const s=SALES.find(x=>x.no===t.dataset.id);if(s){saleForm(s);$("#pick").click()}}
+ if(a==="editpur"){const p=PUR.find(x=>x.id===t.dataset.id);if(p)purForm(p)}
+ if(a==="pick")$("#pick").click();
+ if(a==="cam")$("#cam").click();
+ if(a==="savepur")savePur(t);
+ if(a==="savepur-force")savePur($("#drawer [data-a=savepur]"),{dup:1,nofile:EDIT&&EDIT.nofile});
+ if(a==="savepur-nofile")savePur($("#drawer [data-a=savepur]"),{nofile:1});
+ if(a==="savesale")saveSaleForm(t);
+ if(a==="delpur"||a==="delsale"){if(Date.now()-DELARM>4000){DELARM=Date.now();t.textContent="Tap again to delete";return}
+  t.disabled=true;try{const d=a==="delpur"?await Tracker.call("deletePurchase",{id:EDIT.id}):await Tracker.call("deleteSale",{no:EDIT.no});take(d);closeDrawer();draw();toast("Deleted (the file went to Drive's trash)")}catch(err){toast(err.message);t.disabled=false}}
+ if(a==="backfill"){t.disabled=true;const have=new Set(SALES.map(s=>s.no)),miss=[...new Set(ROWS.map(r=>r.bill).filter(b=>b&&!have.has(b)))];let d;
+  try{for(const b of miss){const s=fromTrackerRows(b);if(s)d=await Tracker.call("saveSale",{sale:s})}if(d)take(d);fillFilters();draw();toast(`Added ${miss.length} bill${miss.length>1?"s":""} — add the customer GSTIN and attach PDFs`)}catch(err){toast(err.message);t.disabled=false}}
+ if(a==="capack")caForm();
+ if(a==="capre"){$("#caF").value=t.dataset.f;$("#caT").value=t.dataset.t;$$("#drawer [data-a=capre]").forEach(b=>b.classList.toggle("on",b===t))}
+ if(a==="cago")caGo(t);
+});
+$("#kind").addEventListener("click",e=>{const b=e.target.closest("[data-k]");if(!b)return;KIND=b.dataset.k;$$("#kind button").forEach(x=>x.classList.toggle("on",x===b));$("[data-a=new]").textContent=KIND==="sales"?"+ Upload sales bill":"+ Add purchase bill";draw()});
+["#fy","#mon"].forEach(s=>$(s).addEventListener("change",draw));$("#q").addEventListener("input",draw);
+addEventListener("keydown",e=>{if(e.key==="Escape")closeDrawer()});
+if(!Tracker.ready()){$("#setup").hidden=false;$$("#acts button").forEach(b=>b.disabled=true)}else{$("#main").hidden=false;$("[data-a=new]").textContent="+ Upload sales bill";load()}
+</script>
+</body>
+</html>

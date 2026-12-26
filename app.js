@@ -210,9 +210,9 @@ function addTextLayer(doc,runs,width,pageIdx,pageHpx){
   const pt=r.fs*k/0.352778;doc.setFontSize(pt);const nat=doc.getTextWidth(r.s);if(!nat)return;
   const y=(r.y-pg*pageHpx+(r.h-r.fs)/2)*k;
   doc.text(r.s,r.x*k,y,{baseline:"top",renderingMode:"invisible",horizontalScale:Math.min(3,Math.max(.3,r.w*k/nat))})})}
-async function downloadPDF(){
- if(!window.jspdf||!window.html2canvas)return toast("PDF library missing — keep the lib folder next to index.html");
- toast("Making PDF…");
+/* builds the invoice PDF (all selected copies) → {blob,name}; null if it failed */
+async function buildPDF(){
+ if(!window.jspdf||!window.html2canvas){toast("PDF library missing — keep the lib folder next to index.html");return null}
  const host=document.createElement("div");host.style.cssText="position:fixed;left:-12000px;top:0;width:794px";document.body.appendChild(host);const copies=copyList();
  try{if(document.fonts)await document.fonts.ready;await Promise.all([...host.querySelectorAll("img")].map(im=>im.complete?0:new Promise(r=>im.onload=im.onerror=r)));
   const doc=new window.jspdf.jsPDF({unit:"mm",format:"a4",compress:true});let firstPage=true;const hasFont=await pdfFont(doc);
@@ -223,12 +223,34 @@ async function downloadPDF(){
    const tl=hasFont?textRuns(host.firstElementChild):null,pageHpx=tl?tl.width*297/210:0;let pi=0;
    for(let y=0,first=true;y<cv.height;y+=pageH,first=false,pi++){const h=Math.min(pageH,cv.height-y);if(!first&&h<60)break;const pc=document.createElement("canvas");pc.width=cv.width;pc.height=pageH;const x=pc.getContext("2d");x.fillStyle="#fff";x.fillRect(0,0,pc.width,pc.height);x.drawImage(cv,0,y,cv.width,h,0,0,cv.width,h);if(!firstPage)doc.addPage();firstPage=false;doc.addImage(pc.toDataURL("image/jpeg",.93),"JPEG",0,0,210,297);if(tl)addTextLayer(doc,tl.runs,tl.width,pi,pageHpx)}
   }
-  await saveBlob(doc.output("blob"),(INV.no||"invoice").replace(/[\/\\\s]+/g,"-")+(copies.length>1?"":"-"+copies[0].toLowerCase())+".pdf");markUsed(INV.no,INV.date);
- }catch(e){console.error(e);toast("Couldn't make the PDF — try Print → Save as PDF")}finally{host.remove()}
+  return{blob:doc.output("blob"),name:(INV.no||"invoice").replace(/[\/\\\s]+/g,"-")+(copies.length>1?"":"-"+copies[0].toLowerCase())+".pdf"};
+ }catch(e){console.error(e);toast("Couldn't make the PDF — try Print → Save as PDF");return null}finally{host.remove()}
 }
+async function downloadPDF(){toast("Making PDF…");const p=await buildPDF();if(!p)return;await saveBlob(p.blob,p.name);markUsed(INV.no,INV.date)}
+
+/* ---------- Upload to Drive: invoice PDF → Google Drive + Sales Register row ---------- */
+const blobB64=b=>new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(String(r.result).split(",")[1]);r.onerror=no;r.readAsDataURL(b)});
+function saleSummary(){const c=calc(INV),p=st(c.pos),cg=c.intra?r2(c.tax/2):0;
+ const items=c.lines.map(l=>({desc:l.it.desc.trim(),hsn:String(l.it.hsn||"").trim(),qty:l.q,unit:l.it.unit||"No",rate:l.r,gst:l.g,taxable:l.tx,tax:l.tax}));
+ if(c.fr)items.push({desc:"Shipping & Packaging",hsn:"",qty:1,unit:"",rate:c.fr,gst:c.fg,taxable:c.fr,tax:c.ftax});
+ return{no:INV.no,date:INV.date,customer:INV.buyer.name.trim(),gstin:String(INV.buyer.gstin||"").trim().toUpperCase(),pos:c.pos+"-"+(p[1]||""),
+  taxable:c.taxable,cgst:cg,sgst:c.intra?r2(c.tax-cg):0,igst:c.intra?0:c.tax,total:c.total,round:c.round,
+  hsn:[...new Set(items.map(i=>i.hsn).filter(Boolean))].join(", "),items}}
+async function uploadToDrive(btn){
+ if(!window.Tracker||!Tracker.ready())return toast("Set up the tracker first: open the Tracker tab");
+ if(!INV.no||!INV.buyer.name.trim()||!calc(INV).lines.length)return toast("Add the invoice number, customer and a product first");
+ btn.disabled=true;toast("Making PDF…");
+ try{const p=await buildPDF();if(!p)return;toast("Uploading to Google Drive…");
+  const d=await Tracker.call("saveSale",{sale:saleSummary(),file:{name:p.name,mime:"application/pdf",b64:await blobB64(p.blob)}});
+  markUsed(INV.no,INV.date);const s=(d.sales||[]).find(x=>x.no===INV.no);
+  toast(INV.no+" saved to Drive and the Sales Register");if(s&&s.file)showDriveLink(s.file)}
+ catch(e){toast(e.message)}finally{btn.disabled=false}}
+function showDriveLink(url){let b=$("#driveDone");if(!b){b=document.createElement("div");b.id="driveDone";b.className="drivedone";document.body.appendChild(b)}
+ b.innerHTML=`Saved in Google Drive · <a href="${url}" target="_blank" rel="noopener">Open PDF</a> · <a href="bills.html">All bills</a> <button class="btn sm" onclick="this.parentNode.remove()">✕</button>`}
 addEventListener("click",e=>{const t=e.target.closest("[data-a]");if(!t)return;const a=t.dataset.a;
  if(a==="pdf")downloadPDF();
  if(a==="track")saveToTracker(t);
+ if(a==="drive")uploadToDrive(t);
  if(a==="print"){$("#print").innerHTML=copyList().map(c=>paperHTML(INV,CO,c)).join("");markUsed(INV.no,INV.date);setTimeout(()=>print(),50)}
  if(a==="new"){if(Date.now()-(window._nt||0)<3000){window._nt=0;markUsed(INV.no,INV.date);INV=newInv();render();toast("New invoice started")}else{window._nt=Date.now();toast("Tap New invoice again to clear this one")}}
  if(a==="tax"){INV.tax=t.dataset.v;document.querySelectorAll("[data-a=tax]").forEach(b=>b.classList.toggle("on",b===t));refreshNumbers();preview()}

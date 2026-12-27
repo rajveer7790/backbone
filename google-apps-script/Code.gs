@@ -35,6 +35,7 @@ function doPost(e) {
       case 'syncBill': syncBill(sh, String(req.bill || ''), req.rows || []); break;
       case 'setBill': setBill(sh, String(req.bill || ''), req.set || {}); break;
       case 'listAll': break;
+      case 'driveTree': break;
       case 'saveSale': saveSale(req.sale || {}, req.file); break;
       case 'deleteSale': deleteSale(String(req.no || '')); break;
       case 'savePurchase': savePurchase(req.p || {}, req.file, !!req.force); break;
@@ -46,6 +47,7 @@ function doPost(e) {
     const out = { ok: true, rows: listRows(sh), sheetUrl: ss.getUrl(), sheetId: ss.getId() };
     if (BILL_ACTIONS.indexOf(req.action) >= 0) {
       out.sales = listSales(); out.purchases = listPurchases(); out.driveUrl = rootFolder().getUrl();
+      if (req.action === 'driveTree' || req.tree) out.tree = driveTree();
     }
     return json(out);
   } catch (err) {
@@ -232,8 +234,10 @@ function syncBill(sh, bill, rows) {
 /* =====================================================================
    BILLS: Google Drive files + Sales Register + Purchase Register + Monthly Summary
    ===================================================================== */
-const BILL_ACTIONS = ['listAll', 'saveSale', 'deleteSale', 'savePurchase', 'deletePurchase'];
-const ROOT_NAME = 'Backbone First LLP - Bills';
+const BILL_ACTIONS = ['listAll', 'saveSale', 'deleteSale', 'savePurchase', 'deletePurchase', 'driveTree'];
+const ROOT_NAME = 'Backbone IISc Bills';
+const KIND_NAME = { sale: 'Sales Bills', purchase: 'Purchase Bills' };
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const S_TAB = 'Sales Register', P_TAB = 'Purchase Register', M_TAB = 'Monthly Summary';
 const S_HEAD = ['Invoice No', 'Invoice Date', 'Customer', 'Customer GSTIN', 'Place of Supply', 'Taxable Value', 'CGST', 'SGST', 'IGST',
   'Invoice Total', 'Round Off', 'HSN', 'Bill File', 'Items', 'ID'];
@@ -247,21 +251,55 @@ function fyOfIso(s) { const m = String(s).match(/^(\d{4})-(\d{2})/); if (!m) ret
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 /* ---- Drive ---- */
+/* Drive layout (simple):  Backbone IISc Bills / Sales Bills | Purchase Bills / 2026-12 December / files */
 function rootFolder() {
   const props = PropertiesService.getScriptProperties();
+  let f = null;
   const id = props.getProperty('ROOT_ID');
-  if (id) { try { const f = DriveApp.getFolderById(id); if (!f.isTrashed()) return f; } catch (e) {} }
-  const it = DriveApp.getFoldersByName(ROOT_NAME);
-  const f = it.hasNext() ? it.next() : DriveApp.createFolder(ROOT_NAME);
-  props.setProperty('ROOT_ID', f.getId());
+  if (id) { try { const x = DriveApp.getFolderById(id); if (!x.isTrashed()) f = x; } catch (e) {} }
+  if (!f) { const it = DriveApp.getFoldersByName(ROOT_NAME); f = it.hasNext() ? it.next() : DriveApp.createFolder(ROOT_NAME); props.setProperty('ROOT_ID', f.getId()); }
+  if (f.getName() !== ROOT_NAME) f.setName(ROOT_NAME);
+  if (props.getProperty('LAYOUT') !== 'v2') { migrateLayout(f); props.setProperty('LAYOUT', 'v2'); }
   return f;
 }
 function sub(parent, name) { const it = parent.getFoldersByName(name); return it.hasNext() ? it.next() : parent.createFolder(name); }
-function billFolder(kind, dateIso) {
-  const fy = fyOfIso(dateIso) || fyOfIso(iso(new Date()));
-  const m = String(dateIso).match(/^(\d{4})-(\d{2})/);
-  const month = m ? m[1] + '-' + m[2] + ' ' + MON[+m[2] - 1] : 'No date';
-  return sub(sub(sub(rootFolder(), 'FY ' + fy), kind === 'sale' ? 'Sales' : 'Purchases'), month);
+function monthName(dateIso) { const m = String(dateIso || '').match(/^(\d{4})-(\d{2})/); return m ? m[1] + '-' + m[2] + ' ' + MONTHS[+m[2] - 1] : 'No date'; }
+function billFolder(kind, dateIso) { return sub(sub(rootFolder(), KIND_NAME[kind]), monthName(dateIso)); }
+/* one-time: old "FY 2026-27 / Sales / 2026-12 Dec" folders → new layout (file links stay the same) */
+function migrateLayout(root) {
+  sub(root, KIND_NAME.sale); sub(root, KIND_NAME.purchase);
+  const fys = root.getFolders();
+  while (fys.hasNext()) {
+    const fy = fys.next(); if (fy.getName().indexOf('FY ') !== 0) continue;
+    [['Sales', 'sale'], ['Purchases', 'purchase']].forEach(([old, kind]) => {
+      const it = fy.getFoldersByName(old);
+      while (it.hasNext()) {
+        const months = it.next().getFolders();
+        while (months.hasNext()) {
+          const mf = months.next(), m = mf.getName().match(/^(\d{4})-(\d{2})/);
+          const dest = sub(sub(root, KIND_NAME[kind]), m ? monthName(m[1] + '-' + m[2]) : 'No date');
+          const files = mf.getFiles(); while (files.hasNext()) files.next().moveTo(dest);
+        }
+      }
+    });
+    fy.setTrashed(true);
+  }
+}
+/* folder tree for the website's Drive view */
+function driveTree() {
+  const root = rootFolder(), out = { root: root.getUrl(), kinds: [] };
+  [['sale', 'Sales Bills'], ['purchase', 'Purchase Bills']].forEach(([k, label]) => {
+    const kf = sub(root, KIND_NAME[k]), months = [], it = kf.getFolders();
+    while (it.hasNext()) {
+      const mf = it.next(), files = [], fi = mf.getFiles();
+      while (fi.hasNext()) { const x = fi.next(); files.push({ id: x.getId(), name: x.getName(), url: x.getUrl(), mime: x.getMimeType(), size: x.getSize(), date: iso(x.getDateCreated()) }); }
+      files.sort((a, b) => a.name < b.name ? -1 : 1);
+      months.push({ name: mf.getName(), url: mf.getUrl(), files: files });
+    }
+    months.sort((a, b) => a.name < b.name ? 1 : -1);
+    out.kinds.push({ kind: k, label: label, url: kf.getUrl(), months: months });
+  });
+  return out;
 }
 function safeName(s) { return String(s || 'bill').replace(/[\\/:*?"<>|]+/g, '-').replace(/\s+/g, ' ').trim().slice(0, 120); }
 /* file = {name, mime, b64}. A file of the same name in that folder is moved to Drive's trash first. */

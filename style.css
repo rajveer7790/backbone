@@ -239,3 +239,26 @@ a.btn{text-decoration:none;color:inherit}
 .banner[hidden]{display:none}
 #kind button{white-space:nowrap}
 .trt.bills td.l:first-child{white-space:nowrap}
+/* Drive folders view + preview */
+.dtree{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.dcol{padding:12px}
+.dkh{display:flex;align-items:center;gap:10px;padding:2px 2px 10px;border-bottom:1px solid var(--line);margin-bottom:6px}
+.dkh small{display:block;color:var(--muted);font-size:12px}
+.dico{font-size:18px;line-height:1}
+.dmon{border-bottom:1px solid var(--line)}
+.dmon summary{display:flex;align-items:center;gap:8px;padding:9px 4px;cursor:pointer;font-weight:600;list-style:none}
+.dmon summary::-webkit-details-marker{display:none}
+.dmon summary .cnt{margin-left:auto;background:#eef2f7;color:var(--muted);border-radius:999px;padding:1px 8px;font-size:12px}
+.dfile{display:flex;align-items:center;gap:10px;width:100%;text-align:left;border:0;background:none;padding:8px 10px 8px 28px;font:inherit;cursor:pointer;border-radius:8px}
+.dfile:hover{background:#f1f6fc}
+.dfn{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;font-size:14px}.dfn small{display:block;color:var(--muted);font-size:12px}
+.dsz{color:var(--muted);font-size:12px;white-space:nowrap}
+.pv{position:fixed;inset:0;background:rgba(15,23,32,.55);z-index:90;display:flex;align-items:center;justify-content:center;padding:20px}
+.pv[hidden]{display:none}
+.pv-box{background:#fff;border-radius:12px;width:min(1000px,100%);height:min(92vh,1200px);display:flex;flex-direction:column;overflow:hidden}
+.pv-head{display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid var(--line)}
+.pv-head b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pv iframe{flex:1;border:0;width:100%;background:#f4f5f7}
+.pv-note{font-size:12px;color:var(--muted);padding:6px 12px;border-top:1px solid var(--line)}
+@media(max-width:800px){.dtree{grid-template-columns:1fr}.pv{padding:0}.pv-box{height:100%;border-radius:0}.pv-head .btn{padding:5px 8px}}
+.fld[hidden],.tiles[hidden]{display:none!important}

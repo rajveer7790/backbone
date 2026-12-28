@@ -418,9 +418,10 @@ function savePurchase(p, file, force) {
     if (dup) throw new Error('DUPLICATE: this vendor invoice is already saved (' + dup.date + ', ' + dup.vendor + ')');
   }
   let url = hit ? hit.file : '';
+  if (!(file && file.b64) && /^https:\/\/drive\.google\.com\//.test(String(p.fileUrl || ''))) url = p.fileUrl;   // same PDF as another bill (e.g. Amazon fee invoice)
   if (file && file.b64) {
     const nu = saveFile('purchase', p.date, (p.date || '') + ' ' + (p.vendor || 'vendor') + ' ' + (p.invNo || ''), file);
-    if (nu && url && url !== nu) trashByUrl(url);
+    if (nu && url && url !== nu && !all.some(x => x.id !== p.id && x.file === url)) trashByUrl(url);
     url = nu || url;
   }
   let r;
@@ -439,7 +440,8 @@ function savePurchase(p, file, force) {
 function deletePurchase(id) {
   const t = purTab(), hit = rowsOf(t, 17).find(o => String(o.v[16]) === id);
   if (!hit) throw new Error('Purchase not found — refresh and try again');
-  const p = listPurchases().find(x => x.id === id); if (p && p.file) trashByUrl(p.file);
+  const all = listPurchases(), p = all.find(x => x.id === id);
+  if (p && p.file && !all.some(x => x.id !== id && x.file === p.file) && !listSales().some(x => x.file === p.file)) trashByUrl(p.file);   // keep a PDF another bill still uses
   t.deleteRow(hit.r);
 }
 function sortBy(t, ncol, col, asc) { const last = t.getLastRow(); if (last > 3) t.getRange(3, 1, last - 2, ncol).sort({ column: col, ascending: asc }); }

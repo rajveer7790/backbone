@@ -12,7 +12,7 @@ window.Tracker = (function () {
       // text/plain keeps it a "simple" request, so the browser doesn't block it (no CORS preflight)
       res = await fetch(c.url, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" },
         body: JSON.stringify(Object.assign({ action, key: c.key }, payload || {})) });
-    } catch (e) { throw new Error("Can't reach the Google Sheet — check the script URL and your internet"); }
+    } catch (e) { throw new Error("Can't reach the Google Sheet right now — check your internet, then tap Refresh"); }
     let data;
     try { data = await res.json(); } catch (e) { throw new Error("Unexpected reply — is the web app deployed with access “Anyone”?"); }
     if (!data.ok) throw new Error(data.error || "Tracker error");

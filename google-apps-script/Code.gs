@@ -19,12 +19,18 @@ function doGet() {
   return json({ ok: true, msg: 'Backbone tracker is running. Use it from the website.' });
 }
 
+const READ_ONLY = ['list', 'listAll', 'driveTree'];
 function doPost(e) {
   const lock = LockService.getScriptLock();
-  lock.waitLock(20000);
+  let locked = false;
   try {
     const req = JSON.parse((e && e.postData && e.postData.contents) || '{}');
     if (req.key !== KEY) return json({ ok: false, error: 'Wrong key' });
+    // reads never wait; saves take turns (and say so instead of failing silently)
+    if (READ_ONLY.indexOf(req.action) < 0) {
+      if (!lock.tryLock(25000)) return json({ ok: false, busy: true, error: 'Another save is still running — wait a few seconds and try again' });
+      locked = true;
+    }
     const sh = getSheet();
     ensureSetup(sh);
     switch (req.action) {
@@ -53,7 +59,7 @@ function doPost(e) {
   } catch (err) {
     return json({ ok: false, error: String(err && err.message || err) });
   } finally {
-    lock.releaseLock();
+    if (locked) lock.releaseLock();
   }
 }
 

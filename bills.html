@@ -166,7 +166,7 @@ async function prefillFromPdf(f){try{toast("Reading the bill…");const o=parseB
 
 /* ---------- purchase form ---------- */
 const CATS=[["Stock for resale","Stock for resale (you sell it on)"],["Expense","Expense (courier, software, travel, rent…)"],["Asset","Asset (tools, computer, machine)"]];
-const PAY=["","Card","UPI","Bank transfer","Cash","Not paid yet"];
+const PAY=["","Online (prepaid)","Card","UPI","Bank transfer","Cash","Not paid yet"];
 function purForm(p){EDIT={kind:"pur",id:p.id||""};FILE=null;DELARM=0;TOUCHED=new Set(p.id?["vendor","gstin","invNo","date","total"]:[]);
  openDrawer(`<div class="dh"><div><b>${p.id?"Edit purchase bill":"Add a purchase bill"}</b><small>Stock, expenses or assets</small></div><button class="btn sm" data-a="close">✕</button></div>
  ${fileBox(p.file)}

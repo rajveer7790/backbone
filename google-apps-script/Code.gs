@@ -26,6 +26,7 @@ function doPost(e) {
   try {
     const req = JSON.parse((e && e.postData && e.postData.contents) || '{}');
     if (req.key !== KEY) return json({ ok: false, error: 'Wrong key' });
+    console.log('action: ' + req.action + (req.file ? ' (file ' + Math.round(String(req.file.b64 || '').length * 0.75 / 1024) + ' KB)' : ''));
     // reads never wait; saves take turns (and say so instead of failing silently)
     if (READ_ONLY.indexOf(req.action) < 0) {
       if (!lock.tryLock(25000)) return json({ ok: false, busy: true, error: 'Another save is still running — wait a few seconds and try again' });

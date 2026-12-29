@@ -43,7 +43,7 @@
 <aside class="drawer" id="drawer" aria-label="Bill"></aside>
 <div class="bpv" id="pv" hidden><div class="bpv-box"><div class="bpv-head"><b id="pvName"></b><span style="flex:1"></span>
  <a class="btn sm" id="pvOpen" target="_blank" rel="noopener">Open in Drive ↗</a><a class="btn sm" id="pvDl" target="_blank" rel="noopener">⬇ Download</a><button class="btn sm" data-a="pvclose">✕</button></div>
- <iframe id="pvFrame" title="Bill preview" allow="autoplay"></iframe><div class="bpv-note">Blank? Make sure you're signed in to Google (rvcelish@gmail.com) in this browser, or use <b>Open in Drive</b>.</div></div></div>
+ <iframe id="pvFrame" title="Bill preview" allow="autoplay"></iframe><div class="bpv-note">Asks for access? Sign in to Google as <b>rvcelish@gmail.com</b> in this browser (other accounts can't see your bills).</div></div></div>
 
 <script>
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
@@ -63,7 +63,7 @@ function toast(m){let t=$(".toast");if(!t){t=document.createElement("div");t.cla
 
 /* ---------- load ---------- */
 async function load(){try{const d=await Tracker.call("listAll");take(d);fillFilters();draw()}catch(e){$("#list").innerHTML=`<div class="err">${esc(e.message)}</div>`}}
-function take(d){if(d.tree)TREE=d.tree;else if(d.sales&&KIND!=="drive")TREE=null;if(d.sales)SALES=d.sales;if(d.purchases)PUR=d.purchases;if(d.rows)ROWS=d.rows;if(d.driveUrl){DRIVE=d.driveUrl;$("#openDrive").href=DRIVE;$("#openDrive").hidden=false}}
+function take(d){if(d.tree)TREE=d.tree;else if(d.sales&&KIND!=="drive")TREE=null;if(d.sales)SALES=d.sales;if(d.purchases)PUR=d.purchases;if(d.rows)ROWS=d.rows;if(d.driveUrl){DRIVE=d.driveUrl;$("#openDrive").href=au(DRIVE);$("#openDrive").hidden=false}}
 function fillFilters(){const fys=[...new Set([fyOf(today()),...SALES.map(s=>fyOf(s.date)),...PUR.map(p=>fyOf(p.date))].filter(Boolean))].sort().reverse();
  const cur=$("#fy").value||fys[0];$("#fy").innerHTML=`<option value="all">All years</option>`+fys.map(f=>`<option value="${f}">FY ${f}</option>`).join("");$("#fy").value=fys.includes(cur)||cur==="all"?cur:fys[0];
  const m=$("#mon").value||"all";$("#mon").innerHTML=`<option value="all">All months</option>`+[4,5,6,7,8,9,10,11,12,1,2,3].map(i=>`<option value="${i}">${MON[i-1]}</option>`).join("")+`<option value="q1">Q1 Apr–Jun</option><option value="q2">Q2 Jul–Sep</option><option value="q3">Q3 Oct–Dec</option><option value="q4">Q4 Jan–Mar</option>`;$("#mon").value=m}
@@ -74,17 +74,19 @@ const sTax=s=>n(s.cgst)+n(s.sgst)+n(s.igst),pTax=p=>n(p.cgst)+n(p.sgst)+n(p.igst
 
 /* ---------- draw ---------- */
 /* ---------- Drive folders view + in-site preview ---------- */
+/* open Drive as the owner account, even when the browser has several Google accounts signed in */
+const OWNER="rvcelish@gmail.com",au=u=>{if(!u)return u;const x=new URL(u);x.searchParams.set("authuser",OWNER);return x.toString()};
 let TREE=null;const fid=u=>(String(u||"").match(/\/d\/([\w-]{20,})/)||[])[1]||"";
 async function loadTree(){$("#list").innerHTML='<div class="hint">Loading Drive folders…</div>';try{const d=await Tracker.call("driveTree");take(d);TREE=d.tree;draw()}catch(e){$("#list").innerHTML=`<div class="err">${esc(e.message)}</div>`}}
-function preview(url,name){const id=fid(url);if(!id)return window.open(url,"_blank");$("#pvName").textContent=name||"Bill";$("#pvOpen").href=url;
- $("#pvDl").href=`https://drive.google.com/uc?export=download&id=${id}`;$("#pvFrame").src=`https://drive.google.com/file/d/${id}/preview`;$("#pv").hidden=false;document.body.style.overflow="hidden"}
+function preview(url,name){const id=fid(url);if(!id)return window.open(url,"_blank");$("#pvName").textContent=name||"Bill";$("#pvOpen").href=au(url);
+ $("#pvDl").href=au(`https://drive.google.com/uc?export=download&id=${id}`);$("#pvFrame").src=au(`https://drive.google.com/file/d/${id}/preview`);$("#pv").hidden=false;document.body.style.overflow="hidden"}
 function closePv(){$("#pv").hidden=true;$("#pvFrame").src="about:blank";document.body.style.overflow=""}
 function drawDrive(){const q=$("#q").value.trim().toLowerCase();
  if(!TREE){loadTree();return}
  const lbl={};SALES.forEach(s=>{if(s.file)lbl[fid(s.file)]=`${s.no} · ${money(s.total)}`});PUR.forEach(p=>{if(p.file)lbl[fid(p.file)]=`${p.vendor} · ${money(p.total)}`});
  const kb=(KS)=>KS.map(k=>{const ms=k.months.map(m=>({...m,files:m.files.filter(f=>!q||(f.name+" "+(lbl[f.id]||"")).toLowerCase().includes(q))})).filter(m=>m.files.length||!q);
   const n=k.months.reduce((a,m)=>a+m.files.length,0);
-  return `<div class="card dcol"><div class="dkh"><span class="dico">📁</span><div><b>${esc(k.label)}</b><small>${n} file${n===1?"":"s"}</small></div><span style="flex:1"></span><a class="btn sm" href="${esc(k.url)}" target="_blank" rel="noopener">Open in Drive ↗</a></div>
+  return `<div class="card dcol"><div class="dkh"><span class="dico">📁</span><div><b>${esc(k.label)}</b><small>${n} file${n===1?"":"s"}</small></div><span style="flex:1"></span><a class="btn sm" href="${esc(au(k.url))}" target="_blank" rel="noopener">Open in Drive ↗</a></div>
   ${ms.length?ms.map((m,i)=>`<details class="dmon" ${i<2||q?"open":""}><summary><span class="dico">📂</span>${esc(m.name)}<span class="cnt">${m.files.length}</span></summary>
    ${m.files.length?m.files.map(f=>`<button class="dfile" data-a="pv" data-url="${esc(f.url)}" data-name="${esc(f.name)}"><span class="dico">${/pdf/.test(f.mime)?"📄":/image/.test(f.mime)?"🖼️":"📎"}</span><span class="dfn">${esc(f.name)}${lbl[f.id]?`<small>${esc(lbl[f.id])}</small>`:""}</span><span class="dsz">${(f.size/1024).toFixed(0)} KB</span></button>`).join(""):'<div class="hint" style="padding:6px 10px">Empty</div>'}</details>`).join("")
    :`<div class="hint" style="padding:8px 2px">No bills uploaded yet.</div>`}</div>`}).join("");

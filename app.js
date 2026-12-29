@@ -246,7 +246,7 @@ async function uploadToDrive(btn){
   toast(INV.no+" saved to Drive and the Sales Register");if(s&&s.file)showDriveLink(s.file)}
  catch(e){toast(e.message)}finally{btn.disabled=false}}
 function showDriveLink(url){let b=$("#driveDone");if(!b){b=document.createElement("div");b.id="driveDone";b.className="drivedone";document.body.appendChild(b)}
- b.innerHTML=`Saved in Google Drive · <a href="${url}" target="_blank" rel="noopener">Open PDF</a> · <a href="bills.html">All bills</a> <button class="btn sm" onclick="this.parentNode.remove()">✕</button>`}
+ b.innerHTML=`Saved in Google Drive · <a href="${url}${url.includes("?")?"&":"?"}authuser=rvcelish@gmail.com" target="_blank" rel="noopener">Open PDF</a> · <a href="bills.html">All bills</a> <button class="btn sm" onclick="this.parentNode.remove()">✕</button>`}
 addEventListener("click",e=>{const t=e.target.closest("[data-a]");if(!t)return;const a=t.dataset.a;
  if(a==="pdf")downloadPDF();
  if(a==="track")saveToTracker(t);

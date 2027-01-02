@@ -63,12 +63,15 @@
   const STOP = new Set("with for and the pack set pcs piece pieces of in to an new black white inch usb type port pro mini".split(" "));
   const toks = t => String(t || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").split(" ").filter(w => w.length >= 3 && !STOP.has(w));
   const billNum = b => (String(b).match(/(\d{1,4})\s*$/) || [])[1];
-  const linkedTo = (p, bill) => { const f = String(p.forBill || "").trim(); if (!f) return false; if (f.toUpperCase() === bill.toUpperCase()) return true;
-    const a = billNum(f), c = billNum(bill); return !!a && !!c && +a === +c && (!/\//.test(f) || f.slice(0, -a.length) === bill.slice(0, -c.length)); };
+  const forBills = p => String(p.forBill || "").split(/[,;&]+|\s+and\s+/).map(x => x.trim()).filter(Boolean);
+  const linkOne = (f, bill) => { if (f.toUpperCase() === bill.toUpperCase()) return true; const a = billNum(f), c = billNum(bill);
+    return !!a && !!c && +a === +c && (!/\//.test(f) || f.slice(0, -a.length).toUpperCase() === bill.slice(0, -c.length).toUpperCase()); };
+  const linkedTo = (p, bill) => forBills(p).some(f => linkOne(f, bill));
+  const share = p => n(p.total) / Math.max(1, forBills(p).length);   // one bill for two sales bills: split it
   /* tracker bills whose bought items have no purchase bill saved */
   function purchaseGaps(D, B) {
     return B.filter(b => b.buy > 0).map(b => {
-      const linked = D.pur.filter(p => linkedTo(p, b.bill)), have = linked.reduce((a, p) => a + n(p.total), 0), pt = linked.map(p => new Set(toks(p.desc + " " + p.vendor)));
+      const linked = D.pur.filter(p => linkedTo(p, b.bill)), have = linked.reduce((a, p) => a + share(p), 0), pt = linked.map(p => new Set(toks(p.desc + " " + p.vendor)));
       const noBill = b.rs.filter(r => n(r.buy) > 0).filter(r => { const t = toks(r.product); return !pt.some(ps => { const c = t.filter(w => ps.has(w)); return c.length >= 2 || c.some(w => w.length >= 6); }); });
       return { b, linked, have, gap: r2(b.buy - have), noBill };
     }).filter(x => x.gap > 1 && (x.noBill.length || x.have < x.b.buy * 0.9));
@@ -113,7 +116,22 @@
   function answer(qRaw, D) {
     const q = norm(qRaw.trim()), B = bills(D.rows), mo = monthFrom(q);
     const scope = /purchase|vendor|expense/.test(q) && !/sales|invoice/.test(q) ? "purchase" : /sales|invoice/.test(q) && !/purchase|vendor/.test(q) ? "sales" : "both";
-    if (/missing|present|not uploaded|no file|without|upload|attach|linked|skipped|gap|complete|all .*bills?|kaun sa|which bills?/.test(q) && !/pending payment|payment pending/.test(q)) return missingAnswer(D, B, scope);
+    if (/^(hi+|hello|hey|namaste)\b/.test(q) && q.split(" ").length <= 3) return `Hi Rajveer 👋 Ask about payments, GST, profit, missing bills or any bill number.` + HELP().replace("I can answer things like:", "");
+    if (/missing|present|not uploaded|no file|without|upload|attach|linked|skipped|gap|complete/.test(q) || (/pending|baaki/.test(q) && scope === "purchase" && /bills?/.test(q))) return missingAnswer(D, B, scope);
+    /* vendors: "top vendors", "how much from amazon" */
+    if (/vendor|supplier|seller/.test(q) && /most|top|highest|sabse|zyada|list|all|kaun|which/.test(q)) {
+      const V = {}; D.pur.filter(p => inMonth(p.date, mo)).forEach(p => { const v = V[p.vendor] = V[p.vendor] || { t: 0, c: 0, g: 0 }; v.t += n(p.total); v.c++; v.g += p.itc !== "No" ? gstOf(p) : 0; });
+      const L2 = Object.entries(V).sort((a, b) => b[1].t - a[1].t);
+      return `Vendors${mo ? " in " + moName(mo) : ""} by amount (${L2.length})<ul>${L2.slice(0, 10).map(([k, v]) => `<li>${esc(k)} — <b>${inr(v.t)}</b> · ${v.c} bill${v.c > 1 ? "s" : ""} · GST claim ${inr(v.g)}</li>`).join("")}</ul>`;
+    }
+    const vq = q.replace(/\b(how|much|did|total|from|kitna|kitne|liya|buy|purchase|purchases|bought|bills?|ka|ke|ki|se|me|mein|all|show|what)\b/g, " ");
+    const GEN = /^(private|limited|india|trades|solutions|technologies|enterprises|ventures|services|seller|retail|consulting|industries|electronics)$/;
+    const vend = [...new Set(D.pur.map(p => p.vendor))].filter(v => toks(v).some(w => w.length >= 4 && !GEN.test(w) && new RegExp("\\b" + w.replace(/[^a-z0-9]/g, "")).test(vq)));
+    if (vend.length && /buy|purchase|bought|from|vendor|kitna|total|bills?|kharid|spent|paid/.test(q)) {
+      const ps = D.pur.filter(p => vend.includes(p.vendor) && inMonth(p.date, mo)), t = ps.reduce((a, p) => a + n(p.total), 0);
+      return `Bought from <b>${esc(vend.join(", "))}</b>${mo ? " in " + moName(mo) : ""}: <b>${inr(t)}</b> on ${ps.length} bill${ps.length === 1 ? "" : "s"} (GST you can claim ${inr(ps.filter(p => p.itc !== "No").reduce((a, p) => a + gstOf(p), 0))})` +
+        "<ul>" + ps.slice(0, 12).map(p => `<li>${esc(p.date)} · ${esc(p.invNo)} — ${inr(n(p.total))}${p.forBill ? " · for " + esc(short(p.forBill)) : ""}${link(p.file)}</li>`).join("") + "</ul>";
+    }
     const list = (arr, f, max = 12) => "<ul>" + arr.slice(0, max).map(f).join("") + "</ul>" + (arr.length > max ? `<div class="hm">…and ${arr.length - max} more</div>` : "");
 
     const bm = q.match(/(?:bf\/\d\d-\d\d\/)?\b(?:bill|invoice|inv|no\.?|#)?\s*0*(\d{1,4})\b/);

@@ -20,7 +20,7 @@ function doGet() {
   return json({ ok: true, msg: 'Backbone tracker is running. Use it from the website.' });
 }
 
-const READ_ONLY = ['list', 'listAll', 'driveTree', 'ask'];
+const READ_ONLY = ['list', 'listAll', 'driveTree', 'ask', 'getFile'];
 function doPost(e) {
   const lock = LockService.getScriptLock();
   let locked = false;
@@ -56,6 +56,7 @@ function doPost(e) {
       case 'deletePurchase': deletePurchase(String(req.id || '')); break;
       case 'ask': return json({ ok: true, answer: askAi(String(req.q || '').slice(0, 800), req.hist || [], sh) });
       case 'setAi': { const pr = PropertiesService.getScriptProperties(); if (req.aiKey) pr.setProperty('AI_KEY', String(req.aiKey).trim()); else pr.deleteProperty('AI_KEY'); bump(); return json({ ok: true, ai: !!req.aiKey }); }
+      case 'getFile': return json(Object.assign({ ok: true }, getFile(String(req.url || req.id || ''))));
       case 'caZip': return json(Object.assign({ ok: true }, caZip(String(req.from || ''), String(req.to || ''), req.xlsx)));
       default: return json({ ok: false, error: 'Unknown action' });
     }
@@ -344,6 +345,23 @@ function askAi(q, hist, sh) {
 }
 /* run once from the editor to allow the AI connection */
 function authorize() { UrlFetchApp.fetch('https://www.google.com', { muteHttpExceptions: true }); }
+/* Bill file for the website viewer: only files inside the Backbone IISc Bills folder or saved on a bill row */
+function getFile(u) {
+  const m = u.match(/\/d\/([\w-]{20,})|[?&]id=([\w-]{20,})|^([\w-]{20,})$/); if (!m) throw new Error('Bad file link');
+  const id = m[1] || m[2] || m[3], f = DriveApp.getFileById(id);
+  const root = PropertiesService.getScriptProperties().getProperty('ROOT_ID');
+  let ok = false, lvl = [f.getParents()];
+  for (let d = 0; d < 4 && !ok && root; d++) {
+    const next = [];
+    lvl.forEach(it => { while (it.hasNext()) { const p = it.next(); if (p.getId() === root) ok = true; else next.push(p.getParents()); } });
+    lvl = next;
+  }
+  if (!ok) ok = listSales().some(s => String(s.file).indexOf(id) >= 0) || listPurchases().some(p => String(p.file).indexOf(id) >= 0);
+  if (!ok) throw new Error('This file is not one of your bills');
+  if (f.getSize() > 25e6) throw new Error('File is too big to show here — use Open in Drive');
+  const b = f.getBlob();
+  return { name: f.getName(), mime: b.getContentType(), size: f.getSize(), b64: Utilities.base64Encode(b.getBytes()) };
+}
 /* CA pack: the Excel file + every bill file of the period in one ZIP, saved in Drive / CA packs */
 function caZip(from, to, xlsx) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) throw new Error('Pick a valid period');

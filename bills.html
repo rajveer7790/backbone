@@ -7,6 +7,7 @@
 <link rel="stylesheet" href="style.css">
 <script src="tracker-api.js"></script>
 <script src="help.js"></script>
+<script src="viewer.js"></script>
 </head>
 <body>
 <header class="bar">
@@ -42,9 +43,7 @@
 <input type="file" id="cam" accept="image/*" capture="environment" hidden>
 <div class="dscrim" id="dscrim" data-a="close"></div>
 <aside class="drawer" id="drawer" aria-label="Bill"></aside>
-<div class="bpv" id="pv" hidden><div class="bpv-box"><div class="bpv-head"><b id="pvName"></b><span style="flex:1"></span>
- <a class="btn sm" id="pvOpen" target="_blank" rel="noopener">Open in Drive ↗</a><a class="btn sm" id="pvDl" target="_blank" rel="noopener">⬇ Download</a><button class="btn sm" data-a="pvclose">✕</button></div>
- <iframe id="pvFrame" title="Bill preview" allow="autoplay"></iframe><div class="bpv-note">Asks for access? Sign in to Google as <b>rvcelish@gmail.com</b> in this browser (other accounts can't see your bills).</div></div></div>
+
 
 <script>
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
@@ -81,9 +80,8 @@ const sTax=s=>n(s.cgst)+n(s.sgst)+n(s.igst),pTax=p=>n(p.cgst)+n(p.sgst)+n(p.igst
 const OWNER="rvcelish@gmail.com",au=u=>{if(!u)return u;const x=new URL(u);x.searchParams.set("authuser",OWNER);return x.toString()};
 let TREE=null;const fid=u=>(String(u||"").match(/\/d\/([\w-]{20,})/)||[])[1]||"";
 async function loadTree(){$("#list").innerHTML='<div class="hint">Loading Drive folders…</div>';try{const d=await Tracker.call("driveTree");take(d);TREE=d.tree;draw()}catch(e){$("#list").innerHTML=`<div class="err">${esc(e.message)}</div>`}}
-function preview(url,name){const id=fid(url);if(!id)return window.open(url,"_blank");$("#pvName").textContent=name||"Bill";$("#pvOpen").href=au(url);
- $("#pvDl").href=au(`https://drive.google.com/uc?export=download&id=${id}`);$("#pvFrame").src=au(`https://drive.google.com/file/d/${id}/preview`);$("#pv").hidden=false;document.body.style.overflow="hidden"}
-function closePv(){$("#pv").hidden=true;$("#pvFrame").src="about:blank";document.body.style.overflow=""}
+function preview(url,name){BillView.open(url,name)}
+function closePv(){BillView.close()}
 function drawDrive(){const q=$("#q").value.trim().toLowerCase();
  if(!TREE){loadTree();return}
  const lbl={};SALES.forEach(s=>{if(s.file)lbl[fid(s.file)]=`${s.no} · ${money(s.total)}`});PUR.forEach(p=>{if(p.file)lbl[fid(p.file)]=`${p.vendor} · ${money(p.total)}`});
@@ -340,8 +338,7 @@ addEventListener("click",async e=>{if(e.target.closest("[data-stop]"))return;con
 });
 $("#kind").addEventListener("click",e=>{const b=e.target.closest("[data-k]");if(!b)return;KIND=b.dataset.k;$$("#kind button").forEach(x=>x.classList.toggle("on",x===b));$("[data-a=new]").textContent=KIND==="purchases"?"+ Add purchase bill":"+ Upload sales bill";if(KIND==="drive")TREE=null;draw()});
 ["#fy","#mon"].forEach(s=>$(s).addEventListener("change",draw));$("#q").addEventListener("input",draw);
-addEventListener("keydown",e=>{if(e.key==="Escape"){if(!$("#pv").hidden)closePv();else closeDrawer()}});
-$("#pv").addEventListener("click",e=>{if(e.target.id==="pv")closePv()});
+addEventListener("keydown",e=>{if(e.key==="Escape"&&!document.querySelector(".bv"))closeDrawer()});
 if(!Tracker.ready()){$("#setup").hidden=false;$$("#acts button").forEach(b=>b.disabled=true)}else{$("#main").hidden=false;$("[data-a=new]").textContent="+ Upload sales bill";load()}
 </script>
 </body>

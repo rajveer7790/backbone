@@ -127,9 +127,14 @@
     const vq = q.replace(/\b(how|much|did|total|from|kitna|kitne|liya|buy|purchase|purchases|bought|bills?|ka|ke|ki|se|me|mein|all|show|what)\b/g, " ");
     const GEN = /^(private|limited|india|trades|solutions|technologies|enterprises|ventures|services|seller|retail|consulting|industries|electronics)$/;
     const vend = [...new Set(D.pur.map(p => p.vendor))].filter(v => toks(v).some(w => w.length >= 4 && !GEN.test(w) && new RegExp("\\b" + w.replace(/[^a-z0-9]/g, "")).test(vq)));
-    if (vend.length && /buy|purchase|bought|from|vendor|kitna|total|bills?|kharid|spent|paid/.test(q)) {
+    const plats = [...new Set(D.rows.map(r => String(r.platform || "").trim()).filter(Boolean))].filter(pl => toks(pl).some(w => w.length >= 3 && new RegExp("\\b" + w).test(vq)));
+    if ((vend.length || plats.length) && /buy|purchase|bought|from|vendor|kitna|total|bills?|kharid|spent|paid|order/.test(q)) {
       const ps = D.pur.filter(p => vend.includes(p.vendor) && inMonth(p.date, mo)), t = ps.reduce((a, p) => a + n(p.total), 0);
-      return `Bought from <b>${esc(vend.join(", "))}</b>${mo ? " in " + moName(mo) : ""}: <b>${inr(t)}</b> on ${ps.length} bill${ps.length === 1 ? "" : "s"} (GST you can claim ${inr(ps.filter(p => p.itc !== "No").reduce((a, p) => a + gstOf(p), 0))})` +
+      const rs = D.rows.filter(r => plats.includes(String(r.platform || "").trim()) && inMonth(r.date, mo)), rt = rs.reduce((a, r) => a + n(r.buy), 0);
+      const pl = plats.length ? `Ordered on <b>${esc(plats.join(", "))}</b>${mo ? " in " + moName(mo) : ""}: <b>${inr(rt)}</b> for ${rs.length} item${rs.length === 1 ? "" : "s"} (Tracker buy price)` +
+        "<ul>" + rs.slice(0, 8).map(r => `<li>${esc(short(r.bill))} · ${esc(String(r.product).slice(0, 45))} — ${inr(n(r.buy))}</li>`).join("") + "</ul>" + (rs.length > 8 ? `<div class="hm">…and ${rs.length - 8} more</div>` : "") : "";
+      if (!vend.length) return pl;
+      return pl + `Bought from <b>${esc(vend.join(", "))}</b>${mo ? " in " + moName(mo) : ""}: <b>${inr(t)}</b> on ${ps.length} bill${ps.length === 1 ? "" : "s"} (GST you can claim ${inr(ps.filter(p => p.itc !== "No").reduce((a, p) => a + gstOf(p), 0))})` +
         "<ul>" + ps.slice(0, 12).map(p => `<li>${esc(p.date)} · ${esc(p.invNo)} — ${inr(n(p.total))}${p.forBill ? " · for " + esc(short(p.forBill)) : ""}${link(p.file)}</li>`).join("") + "</ul>";
     }
     const list = (arr, f, max = 12) => "<ul>" + arr.slice(0, max).map(f).join("") + "</ul>" + (arr.length > max ? `<div class="hm">…and ${arr.length - max} more</div>` : "");

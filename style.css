@@ -262,3 +262,6 @@ a.btn{text-decoration:none;color:inherit}
 .bpv-note{font-size:12px;color:var(--muted);padding:6px 12px;border-top:1px solid var(--line)}
 @media(max-width:800px){.dtree{grid-template-columns:1fr}.bpv{padding:0}.bpv-box{height:100%;border-radius:0}.bpv-head .btn{padding:5px 8px}}
 .fld[hidden],.tiles[hidden]{display:none!important}
+
+.zipchk{display:flex;gap:8px;align-items:flex-start;margin-top:10px;font-size:13.5px;line-height:1.35}.zipchk input{margin-top:2px}
+.zipok{color:#1e6b34;background:#e9f6ec;border-radius:10px;padding:10px;font-size:13.5px}.zipok a{color:#1a73e8}

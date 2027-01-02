@@ -127,7 +127,7 @@
     const vq = q.replace(/\b(how|much|did|total|from|kitna|kitne|liya|buy|purchase|purchases|bought|bills?|ka|ke|ki|se|me|mein|all|show|what)\b/g, " ");
     const GEN = /^(private|limited|india|trades|solutions|technologies|enterprises|ventures|services|seller|retail|consulting|industries|electronics)$/;
     const vend = [...new Set(D.pur.map(p => p.vendor))].filter(v => toks(v).some(w => w.length >= 4 && !GEN.test(w) && new RegExp("\\b" + w.replace(/[^a-z0-9]/g, "")).test(vq)));
-    const plats = [...new Set(D.rows.map(r => String(r.platform || "").trim()).filter(Boolean))].filter(pl => toks(pl).some(w => w.length >= 3 && new RegExp("\\b" + w).test(vq)));
+    const plats = [...new Set(D.rows.map(r => String(r.platform || "").trim()).filter(Boolean))].filter(pl => toks(pl).some(w => vq.split(/\s+/).some(x => x.length >= 4 && (x === w || lev(x, w) <= (w.length >= 6 ? 2 : 1)))));
     if ((vend.length || plats.length) && /buy|purchase|bought|from|vendor|kitna|total|bills?|kharid|spent|paid|order/.test(q)) {
       const ps = D.pur.filter(p => vend.includes(p.vendor) && inMonth(p.date, mo)), t = ps.reduce((a, p) => a + n(p.total), 0);
       const rs = D.rows.filter(r => plats.includes(String(r.platform || "").trim()) && inMonth(r.date, mo)), rt = rs.reduce((a, r) => a + n(r.buy), 0);
@@ -202,8 +202,8 @@
 
   function ui() {
     const s = document.createElement("style");
-    s.textContent = `.hb{position:fixed;right:14px;bottom:62px;z-index:9990;width:50px;height:50px;border-radius:50%;border:0;background:#1a73e8;color:#fff;font-size:22px;box-shadow:0 6px 18px rgba(26,115,232,.45);cursor:pointer}
-.hp{position:fixed;right:14px;bottom:120px;z-index:9991;width:min(370px,calc(100vw - 28px));height:min(520px,calc(100vh - 150px));background:#fff;border-radius:16px;box-shadow:0 16px 44px rgba(0,0,0,.28);display:none;flex-direction:column;overflow:hidden;font-size:14px}
+    s.textContent = `.hb{position:fixed;right:14px;bottom:62px;z-index:55;width:50px;height:50px;border-radius:50%;border:0;background:#1a73e8;color:#fff;font-size:22px;box-shadow:0 6px 18px rgba(26,115,232,.45);cursor:pointer}
+.hp{position:fixed;right:14px;bottom:120px;z-index:56;width:min(370px,calc(100vw - 28px));height:min(520px,calc(100vh - 150px));background:#fff;border-radius:16px;box-shadow:0 16px 44px rgba(0,0,0,.28);display:none;flex-direction:column;overflow:hidden;font-size:14px}
 .hp.open{display:flex}.hh{padding:12px 14px;background:#0f1720;color:#fff;display:flex;justify-content:space-between;align-items:center}.hh b{font-size:15px}.hh button{background:none;border:0;color:#fff;font-size:18px;cursor:pointer}
 .hl{flex:1;overflow:auto;padding:12px;display:flex;flex-direction:column;gap:8px;background:#f6f8fa}
 .hmsg{max-width:88%;padding:9px 11px;border-radius:12px;line-height:1.4;word-wrap:break-word}.hmsg.u{align-self:flex-end;background:#1a73e8;color:#fff;border-bottom-right-radius:4px}.hmsg.b{align-self:flex-start;background:#fff;border:1px solid #e3e7ec;border-bottom-left-radius:4px}
@@ -256,5 +256,5 @@
     p.querySelector("form").onsubmit = e => { e.preventDefault(); ask(I.value); };
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", ui); else ui();
-  window.BillHelp = { answer, bills };
+  window.BillHelp = { answer, bills, purchaseGaps, salesGaps };
 })();

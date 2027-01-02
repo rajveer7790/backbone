@@ -6,6 +6,7 @@
 <title>Vendor Tracker</title>
 <link rel="stylesheet" href="style.css">
 <script src="tracker-api.js"></script>
+<script src="help.js"></script>
 </head>
 <body>
 <header class="bar">
@@ -169,9 +170,10 @@ addEventListener("click",async e=>{const t=e.target.closest("[data-a]");if(!t)re
  if(a==="close")closeEdit();
  if(a==="flag"){const b=t.dataset.b,k=t.dataset.k,yes=t.dataset.v==="Yes",rs=ROWS.filter(r=>(r.bill||"(no bill no.)")===b);if(!rs.length)return;
   const cur=billSt(rs),now=k==="paid"?cur.paid:k==="submitted"?cur.sub:cur.gst;if(now===yes)return;
+  const pin=await Tracker.unlock(({paid:"mark payment "+(yes?"received":"not received"),submitted:"mark bill "+(yes?"submitted":"not submitted"),gst:"mark GST "+(yes?"applied":"not applied")})[k]+" for "+b);if(!pin)return toast("Cancelled — nothing was changed");
   const set={};if(k==="paid"){set.paid=yes;if(yes&&!cur.sub)set.submitted="Yes"}else set[k]=yes?"Yes":"No";
   const total=Math.round(cur.s*100)/100;rs.forEach((r,i)=>{if("paid"in set)r.paid=set.paid&&i===0?total:"";if(set.submitted)r.submitted=set.submitted;if(set.gst)r.gst=set.gst});draw();
-  try{const d=await Tracker.call("setBill",{bill:b,set});ROWS=d.rows;draw();toast(b+": "+({paid:yes?"payment received":"payment not received",submitted:yes?"bill submitted":"bill not submitted",gst:yes?"GST applied":"GST not applied"})[k])}
+  try{const d=await Tracker.call("setBill",{bill:b,set,pin});ROWS=d.rows;draw();toast(b+": "+({paid:yes?"payment received":"payment not received",submitted:yes?"bill submitted":"bill not submitted",gst:yes?"GST applied":"GST not applied"})[k])}
   catch(err){toast(err.message);load()}}
  if(a==="export")openExport();
  if(a==="xpreset")xPreset(t.dataset.v);
@@ -180,7 +182,7 @@ addEventListener("click",async e=>{const t=e.target.closest("[data-a]");if(!t)re
  if(a==="save"&&EDIT){const d=formData();if(!d.bill||!d.product)return toast("Bill no. and product are required");
   if(d.itc===""&&d.buy!==""&&isFinite(+d.buy)&&!/shipping/i.test(d.product))d.itc=String(Math.round(d.buy*18/118*100)/100); /* all purchases are 18% GST, incl. in buy */
   if(!EDIT.id){const sib=ROWS.find(x=>x.bill===d.bill);if(sib){d.submitted=sib.submitted;d.gst=sib.gst}}
-  if(EDIT.id)act("update",{id:EDIT.id,row:d},"Saved",t);else act("add",{rows:[d]},"Row added",t)}
+  if(EDIT.id)act("update",{id:EDIT.id,row:d,_pin:n(EDIT.paid)!==n(d.paid)&&"change the payment amount"},"Saved",t);else act("add",{rows:[d]},"Row added",t)}
  if(a==="del"&&EDIT){if(Date.now()-DELARM>3000){DELARM=Date.now();t.textContent="Tap again to delete";return}act("delete",{ids:[EDIT.id]},"Row deleted",t)}
 });
 document.querySelectorAll("#filt button").forEach(b=>b.addEventListener("click",()=>{FILT=b.dataset.f;document.querySelectorAll("#filt button").forEach(x=>x.classList.toggle("on",x===b));draw()}));

@@ -6,6 +6,7 @@
 <title>Bills — Backbone First LLP</title>
 <link rel="stylesheet" href="style.css">
 <script src="tracker-api.js"></script>
+<script src="help.js"></script>
 </head>
 <body>
 <header class="bar">
@@ -203,7 +204,7 @@ async function savePur(btn,opt={}){const force=!!opt.dup;const p={id:EDIT.id,dat
  if(p.gstin&&!GSTIN_RE.test(p.gstin))return er("That GSTIN doesn't look right (15 characters, like 29ABCDE1234F1Z5)");
  if(p.itc==="Yes"&&!p.gstin&&n(p.cgst)+n(p.sgst)+n(p.igst)>0)return er("To claim GST, the vendor GSTIN is needed — add it, or set “Can you claim this GST” to No");
  if(!EDIT.id&&!FILE&&!opt.nofile)return er(`No bill file attached. Your CA will need it. <button class="btn sm" data-a="savepur-nofile">Save without file</button>`);
- btn.disabled=true;try{const d=await Tracker.call("savePurchase",{p,force:!!force,file:FILE?{name:FILE.name,mime:FILE.type,b64:await b64(FILE)}:null});take(d);fillFilters();closeDrawer();draw();toast("Purchase bill saved"+(FILE?" to Drive":""))}
+ btn.disabled=true;try{const d=await Tracker.call("savePurchase",{p,force:!!force,file:FILE?{name:FILE.name,mime:FILE.type,b64:await b64(FILE)}:null});take(d);fillFilters();closeDrawer();draw();toast(d.note||("Purchase bill saved"+(FILE?" to Drive":"")))}
  catch(e){if(/^DUPLICATE/.test(e.message))er(esc(e.message.replace("DUPLICATE: ",""))+` <button class="btn sm" data-a="savepur-force">Save anyway</button>`),EDIT.nofile=opt.nofile;else er(esc(e.message))}finally{btn.disabled=false}}
 
 /* ---------- sales form (upload / attach an invoice PDF from the device) ---------- */
@@ -231,7 +232,7 @@ async function saveSaleForm(btn){const s={no:val("no"),date:val("date"),customer
  if(EDIT.no&&s.no!==EDIT.no)return er("To change the invoice number, delete this bill and add it again");
  if(!EDIT.no&&!s.date)return er("Add the invoice date");
  if(!EDIT.no){const t=fromTrackerRows(s.no);if(t){s.items=t.items}}
- btn.disabled=true;try{const d=await Tracker.call("saveSale",{sale:s,file:FILE?{name:FILE.name,mime:FILE.type,b64:await b64(FILE)}:null});take(d);fillFilters();closeDrawer();draw();toast(s.no+" saved"+(FILE?" to Drive":""))}
+ btn.disabled=true;try{const d=await Tracker.call("saveSale",{sale:s,file:FILE?{name:FILE.name,mime:FILE.type,b64:await b64(FILE)}:null});take(d);fillFilters();closeDrawer();draw();toast(d.note||(s.no+" saved"+(FILE?" to Drive":"")))}
  catch(e){er(esc(e.message))}finally{btn.disabled=false}}
 
 /* ---------- CA pack ---------- */

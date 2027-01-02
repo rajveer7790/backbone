@@ -6,8 +6,8 @@
  * The website talks to this script; the script edits only the "Vendor Tracker" sheet.
  */
 
-const KEY = 'CHANGE-THIS-KEY';
-const PIN = 'CHANGE-THIS-PIN';      // PIN asked before payment / submitted / GST switches and deletes      // your secret — type the same key in the website's Tracker settings
+const KEY = 'CHANGE-THIS-KEY';      // your secret — type the same key in the website's Tracker settings
+const PIN = 'CHANGE-THIS-PIN';      // asked before payment / submitted / GST switches, paid edits and deletes
 const SHEET_NAME = 'Vendor Tracker';
 const FIRST = 6;                     // first data row (row 5 = column headers)
 const NCOL = 15;                     // A..L tracker, M = hidden row ID, N..O bill flags
@@ -56,6 +56,7 @@ function doPost(e) {
     SpreadsheetApp.flush();
     const ss = SpreadsheetApp.getActive();
     const out = { ok: true, rows: listRows(sh), sheetUrl: ss.getUrl(), sheetId: ss.getId() };
+    if (NOTE) out.note = NOTE;
     if (BILL_ACTIONS.indexOf(req.action) >= 0) {
       out.sales = listSales(); out.purchases = listPurchases(); out.driveUrl = rootFolder().getUrl();
       if (req.action === 'driveTree' || req.tree) out.tree = driveTree();
@@ -255,9 +256,9 @@ const KIND_NAME = { sale: 'Sales Bills', purchase: 'Purchase Bills' };
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const S_TAB = 'Sales Register', P_TAB = 'Purchase Register', M_TAB = 'Monthly Summary';
 const S_HEAD = ['Invoice No', 'Invoice Date', 'Customer', 'Customer GSTIN', 'Place of Supply', 'Taxable Value', 'CGST', 'SGST', 'IGST',
-  'Invoice Total', 'Round Off', 'HSN', 'Bill File', 'Items', 'ID'];
+  'Invoice Total', 'Round Off', 'HSN', 'Bill File', 'Items', 'ID', 'File Hash'];
 const P_HEAD = ['Bill Date', 'Vendor', 'Vendor GSTIN', 'Vendor Invoice No', 'Category', 'Description', 'Taxable Value', 'GST %', 'CGST', 'SGST',
-  'IGST', 'Bill Total', 'ITC Claimable', 'Paid Via', 'For Sales Bill', 'Bill File', 'ID'];
+  'IGST', 'Bill Total', 'ITC Claimable', 'Paid Via', 'For Sales Bill', 'Bill File', 'ID', 'File Hash'];
 const CATS = ['Stock for resale', 'Expense', 'Asset'];
 
 function tz() { return Session.getScriptTimeZone(); }
@@ -343,17 +344,37 @@ function tab(name, head, widths, hideFrom) {
   return t;
 }
 function salesTab() {
-  const t = tab(S_TAB, S_HEAD, [120, 95, 220, 140, 120, 105, 85, 85, 85, 105, 75, 110, 90, 60, 60], 14);
-  return t;
+  const t = tab(S_TAB, S_HEAD, [120, 95, 220, 140, 120, 105, 85, 85, 85, 105, 75, 110, 90, 60, 60, 60], 14);
+  return addHead(t, S_HEAD);
 }
 function purTab() {
-  const t = tab(P_TAB, P_HEAD, [95, 200, 140, 130, 120, 220, 105, 60, 85, 85, 85, 105, 80, 100, 120, 90, 60], 17);
+  const t = addHead(tab(P_TAB, P_HEAD, [95, 200, 140, 130, 120, 220, 105, 60, 85, 85, 85, 105, 80, 100, 120, 90, 60, 60], 17), P_HEAD);
   if (!t.getRange(3, 5).getDataValidation()) {
     t.getRange(3, 5, 2000, 1).setDataValidation(SpreadsheetApp.newDataValidation().requireValueInList(CATS, true).build());
     t.getRange(3, 13, 2000, 1).setDataValidation(SpreadsheetApp.newDataValidation().requireValueInList(['Yes', 'No'], true).build());
   }
   return t;
 }
+/* sheets made before the File Hash column: add its header once and hide it */
+function addHead(t, head) {
+  const n = head.length;
+  if (t.getMaxColumns() < n) t.insertColumnsAfter(t.getMaxColumns(), n - t.getMaxColumns());
+  const c = t.getRange(2, n);
+  if (c.getValue() !== head[n - 1]) { c.setValue(head[n - 1]).setFontWeight('bold').setBackground('#1d6fb8').setFontColor('#ffffff'); t.hideColumns(n); }
+  return t;
+}
+function md5(b64) { return Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, Utilities.base64Decode(b64)).map(b => ((b + 256) % 256).toString(16).padStart(2, '0')).join(''); }
+function normNo(s) { return String(s || '').toUpperCase().replace(/\s+/g, ''); }
+function normVendor(s) { return String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '').replace(/(PVTLTD|PRIVATELIMITED|LIMITED|LTD|LLP|INC|INDIA)+$/, ''); }
+/* same vendor bill: same invoice number, and same GSTIN (if both have one) or same vendor name */
+function sameVendorBill(a, b) {
+  if (!normNo(a.invNo) || normNo(a.invNo) !== normNo(b.invNo)) return false;
+  const ga = String(a.gstin || '').trim().toUpperCase(), gb = String(b.gstin || '').trim().toUpperCase();
+  if (ga && gb) return ga === gb;
+  const va = normVendor(a.vendor), vb = normVendor(b.vendor);
+  return !!va && !!vb && (va === vb || va.indexOf(vb) === 0 || vb.indexOf(va) === 0);
+}
+let NOTE = '';
 function rowsOf(t, n) {
   const last = t.getLastRow(); if (last < 3) return [];
   return t.getRange(3, 1, last - 2, n).getValues().map((v, i) => ({ v: v, r: i + 3 })).filter(x => String(x.v[0]).trim() || String(x.v[1] === undefined ? '' : x.v[1]).trim());
@@ -367,7 +388,7 @@ function listSales() {
     const x = o.x, link = (rt[o.i][0] && rt[o.i][0].getLinkUrl()) || (String(x[12]).indexOf('http') === 0 ? x[12] : '');
     let items = []; try { items = JSON.parse(x[13] || '[]'); } catch (e) {}
     return { no: String(x[0]), date: iso(x[1]), customer: String(x[2]), gstin: String(x[3]), pos: String(x[4]), taxable: x[5], cgst: x[6], sgst: x[7], igst: x[8],
-      total: x[9], round: x[10], hsn: String(x[11]), file: link, items: items, id: String(x[14]) };
+      total: x[9], round: x[10], hsn: String(x[11]), file: link, items: items, id: String(x[14]), hash: String(x[15] || '') };
   });
 }
 function listPurchases() {
@@ -377,7 +398,7 @@ function listPurchases() {
     const x = o.x, link = (rt[o.i][0] && rt[o.i][0].getLinkUrl()) || (String(x[15]).indexOf('http') === 0 ? x[15] : '');
     return { date: iso(x[0]), vendor: String(x[1]), gstin: String(x[2]), invNo: String(x[3]), category: String(x[4] || 'Stock for resale'), desc: String(x[5]),
       taxable: x[6], rate: x[7], cgst: x[8], sgst: x[9], igst: x[10], total: x[11], itc: String(x[12] || 'Yes'), paidVia: String(x[13]), forBill: String(x[14]),
-      file: link, id: String(x[16]) };
+      file: link, id: String(x[16]), hash: String(x[17] || '') };
   });
 }
 function setLink(t, r, c, url) {
@@ -389,21 +410,26 @@ function setLink(t, r, c, url) {
 /* Sales: one row per invoice number (saving again updates it; file kept unless a new one is sent). */
 function saveSale(s, file) {
   const no = String(s.no || '').trim(); if (!no) throw new Error('Invoice number missing');
-  const t = salesTab(), all = listSales(), hit = all.find(x => x.no === no);
+  const t = salesTab(), all = listSales(), hit = all.find(x => normNo(x.no) === normNo(no));
+  const h = file && file.b64 ? md5(file.b64) : '';
+  if (h) { const other = all.find(x => x.hash === h && x !== hit); if (other) throw new Error('This exact file is already saved as bill ' + other.no + ' — pick the right PDF'); }
   let url = hit ? hit.file : '';
-  if (file && file.b64) {
+  if (h && hit && hit.hash === h && url) { NOTE = no + ' was already saved with this same file — details updated'; }
+  else if (h) {
     const cust = s.customer || (hit && hit.customer) || '';
     const nu = saveFile('sale', s.date || (hit && hit.date), no + (cust ? ' - ' + cust : ''), file);
     if (nu && url && url !== nu) trashByUrl(url);
     url = nu || url;
-  }
-  const r = hit ? rowsOf(t, 1).find(o => String(o.v[0]) === no).r : Math.max(t.getLastRow() + 1, 3);
+    if (hit) NOTE = no + ' already existed — updated with the new file (old file moved to trash)';
+  } else if (hit) NOTE = no + ' updated';
+  const r = hit ? rowsOf(t, 1).find(o => String(o.v[0]) === hit.no).r : Math.max(t.getLastRow() + 1, 3);
   const d = s.date || (hit && hit.date) || '', dm = String(d).match(/^(\d{4})-(\d{2})-(\d{2})/);
   const pick = (k, def) => s[k] !== undefined && s[k] !== null && s[k] !== '' ? s[k] : (hit ? hit[k] : def);
-  t.getRange(r, 1, 1, 12).setValues([[no, dm ? new Date(+dm[1], +dm[2] - 1, +dm[3]) : '', pick('customer', ''), pick('gstin', ''), pick('pos', ''),
+  t.getRange(r, 1, 1, 12).setValues([[hit ? hit.no : no, dm ? new Date(+dm[1], +dm[2] - 1, +dm[3]) : '', pick('customer', ''), pick('gstin', ''), pick('pos', ''),
     num(pick('taxable', '')), num(pick('cgst', 0)), num(pick('sgst', 0)), num(pick('igst', 0)), num(pick('total', '')), num(pick('round', 0)), pick('hsn', '')]]);
   t.getRange(r, 14).setValue(JSON.stringify(s.items && s.items.length ? s.items : (hit ? hit.items : [])));
   if (!hit) t.getRange(r, 15).setValue(newId());
+  t.getRange(r, 16).setValue(h || (hit ? hit.hash : ''));
   setLink(t, r, 13, url);
   t.getRange(r, 2).setNumberFormat('dd mmm yyyy'); money(t, r, 6, 6);
   sortBy(t, S_HEAD.length, 1, true);
@@ -416,31 +442,45 @@ function deleteSale(no) {
   t.deleteRow(hit.r);
 }
 
-/* Purchases: by ID. Warns about the same vendor GSTIN + invoice number entered twice. */
+/* Purchases: by ID. The same vendor bill uploaded again (same invoice no. + GSTIN/vendor, or the exact same file)
+   updates the saved one instead of adding a copy. force = keep as a separate entry. */
 function savePurchase(p, file, force) {
-  const t = purTab(), all = listPurchases(), hit = p.id ? all.find(x => x.id === p.id) : null;
+  const t = purTab(), all = listPurchases();
+  let hit = p.id ? all.find(x => x.id === p.id) : null;
   if (p.id && !hit) throw new Error('Purchase not found — refresh and try again');
-  const key = x => (String(x.gstin || x.vendor).trim().toUpperCase() + '|' + String(x.invNo).trim().toUpperCase());
-  if (!force && String(p.invNo || '').trim()) {
-    const dup = all.find(x => x.id !== p.id && key(x) === key(p));
-    if (dup) throw new Error('DUPLICATE: this vendor invoice is already saved (' + dup.date + ', ' + dup.vendor + ')');
+  const h = file && file.b64 ? md5(file.b64) : '';
+  if (!hit && !force) {
+    const same = all.find(x => sameVendorBill(x, p)) || (h ? all.find(x => x.hash === h && (!normNo(p.invNo) || !normNo(x.invNo))) : null);
+    if (same) {   // fill only what the new upload has; keep the rest
+      const keep = {}; Object.keys(p).forEach(k => { if (p[k] !== '' && p[k] !== null && p[k] !== undefined) keep[k] = p[k]; });
+      p = Object.assign({}, same, keep, { id: same.id }); hit = same;
+      NOTE = 'Already saved (' + (same.vendor || 'vendor') + ' ' + (same.invNo || '') + ') — updated it instead of adding a copy';
+    }
   }
-  let url = hit ? hit.file : '';
-  if (!(file && file.b64) && /^https:\/\/drive\.google\.com\//.test(String(p.fileUrl || ''))) url = p.fileUrl;   // same PDF as another bill (e.g. Amazon fee invoice)
-  if (file && file.b64) {
-    const nu = saveFile('purchase', p.date, (p.date || '') + ' ' + (p.vendor || 'vendor') + ' ' + (p.invNo || ''), file);
-    if (nu && url && url !== nu && !all.some(x => x.id !== p.id && x.file === url)) trashByUrl(url);
-    url = nu || url;
+  let url = hit ? hit.file : '', fh = hit ? hit.hash : '';
+  if (!h && /^https:\/\/drive\.google\.com\//.test(String(p.fileUrl || ''))) { url = p.fileUrl; const o = all.find(x => x.file === url); fh = o ? o.hash : ''; }   // same PDF as another bill (e.g. Amazon fee invoice)
+  if (h) {
+    const twin = all.find(x => x.hash === h && x.file);
+    if (hit && hit.hash === h && url) { /* same file again: nothing to upload */ }
+    else if (twin && twin !== hit) { if (url && url !== twin.file && !all.some(x => x.id !== (hit && hit.id) && x !== twin && x.file === url)) trashByUrl(url); url = twin.file; }   // one copy in Drive, shared
+    else {
+      const nu = saveFile('purchase', p.date, (p.date || '') + ' ' + (p.vendor || 'vendor') + ' ' + (p.invNo || ''), file);
+      if (nu && url && url !== nu && !all.some(x => x.id !== p.id && x.file === url)) trashByUrl(url);
+      url = nu || url;
+      if (hit && NOTE) NOTE += ' (new file, old one moved to trash)';
+    }
+    fh = h;
   }
   let r;
   if (hit) r = rowsOf(purTab(), 17).find(o => String(o.v[16]) === hit.id).r;
   else r = Math.max(t.getLastRow() + 1, 3);
   const dm = String(p.date || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
-  t.getRange(r, 1, 1, 15).setValues([[dm ? new Date(+dm[1], +dm[2] - 1, +dm[3]) : '', p.vendor || '', String(p.gstin || '').toUpperCase(), p.invNo || '',
+  t.getRange(r, 1, 1, 15).setValues([[dm ? new Date(+dm[1], +dm[2] - 1, +dm[3]) : '', p.vendor || '', String(p.gstin || '').trim().toUpperCase(), String(p.invNo || '').trim(),
     CATS.indexOf(p.category) >= 0 ? p.category : 'Stock for resale', p.desc || '', num(p.taxable), num(p.rate), num(p.cgst), num(p.sgst), num(p.igst),
     num(p.total), p.itc === 'No' ? 'No' : 'Yes', p.paidVia || '', p.forBill || '']]);
   setLink(t, r, 16, url);
   if (!hit) t.getRange(r, 17).setValue(newId());
+  t.getRange(r, 18).setValue(fh || '');
   t.getRange(r, 1).setNumberFormat('dd mmm yyyy'); money(t, r, 7, 1); money(t, r, 9, 4);
   sortBy(t, P_HEAD.length, 1, true);
   ensureSummary(p.date);

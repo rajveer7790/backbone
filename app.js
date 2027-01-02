@@ -243,7 +243,7 @@ async function uploadToDrive(btn){
  try{const p=await buildPDF();if(!p)return;toast("Uploading to Google Drive…");
   const d=await Tracker.call("saveSale",{sale:saleSummary(),file:{name:p.name,mime:"application/pdf",b64:await blobB64(p.blob)}});
   markUsed(INV.no,INV.date);const s=(d.sales||[]).find(x=>x.no===INV.no);
-  toast(INV.no+" saved to Drive and the Sales Register");if(s&&s.file)showDriveLink(s.file)}
+  toast(d.note||(INV.no+" saved to Drive and the Sales Register"));if(s&&s.file)showDriveLink(s.file)}
  catch(e){toast(e.message)}finally{btn.disabled=false}}
 function showDriveLink(url){let b=$("#driveDone");if(!b){b=document.createElement("div");b.id="driveDone";b.className="drivedone";document.body.appendChild(b)}
  b.innerHTML=`Saved in Google Drive · <a href="${url}${url.includes("?")?"&":"?"}authuser=rvcelish@gmail.com" target="_blank" rel="noopener">Open PDF</a> · <a href="bills.html">All bills</a> <button class="btn sm" onclick="this.parentNode.remove()">✕</button>`}

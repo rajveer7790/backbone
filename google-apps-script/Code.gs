@@ -6,7 +6,8 @@
  * The website talks to this script; the script edits only the "Vendor Tracker" sheet.
  */
 
-const KEY = 'CHANGE-THIS-KEY';      // your secret — type the same key in the website's Tracker settings
+const KEY = 'CHANGE-THIS-KEY';
+const PIN = 'CHANGE-THIS-PIN';      // PIN asked before payment / submitted / GST switches and deletes      // your secret — type the same key in the website's Tracker settings
 const SHEET_NAME = 'Vendor Tracker';
 const FIRST = 6;                     // first data row (row 5 = column headers)
 const NCOL = 15;                     // A..L tracker, M = hidden row ID, N..O bill flags
@@ -27,6 +28,9 @@ function doPost(e) {
     const req = JSON.parse((e && e.postData && e.postData.contents) || '{}');
     if (req.key !== KEY) return json({ ok: false, error: 'Wrong key' });
     console.log('action: ' + req.action + (req.file ? ' (file ' + Math.round(String(req.file.b64 || '').length * 0.75 / 1024) + ' KB)' : ''));
+    // payment, bill-submitted, GST switches and deletes need the PIN
+    const needPin = ['setBill', 'delete', 'deleteSale', 'deletePurchase'].indexOf(req.action) >= 0 || (req.action === 'update' && paidChanges(req));
+    if (needPin && String(req.pin || '') !== PIN) return json({ ok: false, pinRequired: true, error: req.pin ? 'Wrong PIN' : 'PIN required' });
     // reads never wait; saves take turns (and say so instead of failing silently)
     if (READ_ONLY.indexOf(req.action) < 0) {
       if (!lock.tryLock(25000)) return json({ ok: false, busy: true, error: 'Another save is still running — wait a few seconds and try again' });
@@ -183,6 +187,10 @@ function findRow(sh, id) {
   return 0;
 }
 
+function paidChanges(req) {
+  const sh = getSheet(), r = findRow(sh, req.id); if (!r || !req.row) return false;
+  return String(num(sh.getRange(r, 11).getValue())) !== String(num(req.row.paid));
+}
 function updateRow(sh, id, d) {
   const r = findRow(sh, id);
   if (!r) throw new Error('Row not found — refresh and try again');

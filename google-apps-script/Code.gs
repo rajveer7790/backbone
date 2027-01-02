@@ -20,7 +20,7 @@ function doGet() {
   return json({ ok: true, msg: 'Backbone tracker is running. Use it from the website.' });
 }
 
-const READ_ONLY = ['list', 'listAll', 'driveTree'];
+const READ_ONLY = ['list', 'listAll', 'driveTree', 'ask'];
 function doPost(e) {
   const lock = LockService.getScriptLock();
   let locked = false;
@@ -29,13 +29,16 @@ function doPost(e) {
     if (req.key !== KEY) return json({ ok: false, error: 'Wrong key' });
     console.log('action: ' + req.action + (req.file ? ' (file ' + Math.round(String(req.file.b64 || '').length * 0.75 / 1024) + ' KB)' : ''));
     // payment, bill-submitted, GST switches and deletes need the PIN
-    const needPin = ['setBill', 'delete', 'deleteSale', 'deletePurchase'].indexOf(req.action) >= 0 || (req.action === 'update' && paidChanges(req));
+    const needPin = ['setBill', 'delete', 'deleteSale', 'deletePurchase', 'setAi'].indexOf(req.action) >= 0 || (req.action === 'update' && paidChanges(req));
     if (needPin && String(req.pin || '') !== PIN) return json({ ok: false, pinRequired: true, error: req.pin ? 'Wrong PIN' : 'PIN required' });
     // reads never wait; saves take turns (and say so instead of failing silently)
     if (READ_ONLY.indexOf(req.action) < 0) {
       if (!lock.tryLock(25000)) return json({ ok: false, busy: true, error: 'Another save is still running — wait a few seconds and try again' });
       locked = true;
     }
+    // reads come from a short cache; any save (or a hand edit in the sheet) clears it
+    const cacheKey = (req.action === 'list' || req.action === 'listAll') && !req.fresh ? 'r:' + req.action + ':' + ver() : '';
+    if (cacheKey) { const hitC = cacheGet(cacheKey); if (hitC) return ContentService.createTextOutput(hitC).setMimeType(ContentService.MimeType.JSON); }
     const sh = getSheet();
     ensureSetup(sh);
     switch (req.action) {
@@ -51,6 +54,9 @@ function doPost(e) {
       case 'deleteSale': deleteSale(String(req.no || '')); break;
       case 'savePurchase': savePurchase(req.p || {}, req.file, !!req.force); break;
       case 'deletePurchase': deletePurchase(String(req.id || '')); break;
+      case 'ask': return json({ ok: true, answer: askAi(String(req.q || '').slice(0, 800), req.hist || [], sh) });
+      case 'setAi': { const pr = PropertiesService.getScriptProperties(); if (req.aiKey) pr.setProperty('AI_KEY', String(req.aiKey).trim()); else pr.deleteProperty('AI_KEY'); bump(); return json({ ok: true, ai: !!req.aiKey }); }
+      case 'caZip': return json(Object.assign({ ok: true }, caZip(String(req.from || ''), String(req.to || ''), req.xlsx)));
       default: return json({ ok: false, error: 'Unknown action' });
     }
     SpreadsheetApp.flush();
@@ -58,10 +64,14 @@ function doPost(e) {
     const out = { ok: true, rows: listRows(sh), sheetUrl: ss.getUrl(), sheetId: ss.getId() };
     if (NOTE) out.note = NOTE;
     if (BILL_ACTIONS.indexOf(req.action) >= 0) {
-      out.sales = listSales(); out.purchases = listPurchases(); out.driveUrl = rootFolder().getUrl();
+      out.sales = listSales(); out.purchases = listPurchases(); out.driveUrl = rootUrl(); out.ai = !!PropertiesService.getScriptProperties().getProperty('AI_KEY');
       if (req.action === 'driveTree' || req.tree) out.tree = driveTree();
     }
-    return json(out);
+    if (READ_ONLY.indexOf(req.action) < 0) bump();
+    const text = JSON.stringify(out);
+    if (READ_ONLY.indexOf(req.action) < 0) { cachePut('r:list:' + ver(), JSON.stringify({ ok: true, rows: out.rows, sheetUrl: out.sheetUrl, sheetId: out.sheetId })); if (out.sales) cachePut('r:listAll:' + ver(), JSON.stringify(Object.assign({}, out, { note: undefined, tree: undefined }))); }
+    else if (cacheKey) cachePut(cacheKey, text);
+    return ContentService.createTextOutput(text).setMimeType(ContentService.MimeType.JSON);
   } catch (err) {
     return json({ ok: false, error: String(err && err.message || err) });
   } finally {
@@ -70,6 +80,14 @@ function doPost(e) {
 }
 
 /* ---------- helpers ---------- */
+/* ---------- read cache (CacheService, 10 min) ---------- */
+let VER = '';
+function ver() { if (!VER) VER = PropertiesService.getScriptProperties().getProperty('VER') || '1'; return VER; }
+function bump() { VER = String(Date.now()); PropertiesService.getScriptProperties().setProperty('VER', VER); }
+function cacheGet(k) { try { return CacheService.getScriptCache().get(k); } catch (e) { return null; } }
+function cachePut(k, v) { try { if (v.length < 95000) CacheService.getScriptCache().put(k, v, 600); } catch (e) {} }
+/* a hand edit in the Google Sheet also clears the website's cache */
+function onEdit() { try { bump(); } catch (e) {} }
 function json(o) {
   return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON);
 }
@@ -104,6 +122,8 @@ function toDate(s) {
 
 /* Upgrades of the sheet layout — each step runs once. */
 function ensureSetup(sh) {
+  const hv = sh.getRange(5, 13, 1, 2).getValues()[0];
+  if (String(hv[0]).trim() === 'ID' && String(hv[1]).trim() === 'Bill Submitted') return;
   if (String(sh.getRange(5, 13).getValue()).trim() !== 'ID') {
     sh.getRange(5, 13).setValue('ID');
     const last = lastDataRow(sh);
@@ -277,6 +297,74 @@ function rootFolder() {
   if (f.getName() !== ROOT_NAME) f.setName(ROOT_NAME);
   if (props.getProperty('LAYOUT') !== 'v2') { migrateLayout(f); props.setProperty('LAYOUT', 'v2'); }
   return f;
+}
+function rootUrl() { const p = PropertiesService.getScriptProperties(), id = p.getProperty('ROOT_ID'); return id && p.getProperty('LAYOUT') === 'v2' ? 'https://drive.google.com/drive/folders/' + id : rootFolder().getUrl(); }
+/* ---------- AI answers (optional): Gemini key (AIza…) or Claude key (sk-ant-…) saved from the website ---------- */
+function aiData(sh) {
+  const r2 = v => Math.round(Number(v || 0) * 100) / 100, bills = {};
+  listRows(sh).forEach(r => { const k = r.bill || '(no bill no.)', b = bills[k] = bills[k] || { bill: k, date: r.date, sell: 0, buy: 0, profit: 0, paid: 0, submitted: 'No', gst: r.gst, items: [] };
+    b.sell += num(r.sell) || 0; b.buy += num(r.buy) || 0; b.profit += num(r.profit) || 0; b.paid += num(r.paid) || 0; if (r.submitted === 'Yes') b.submitted = 'Yes';
+    b.items.push([r.product, r.qty, num(r.buy), num(r.sell), r.platform]); });
+  const B = Object.keys(bills).map(k => { const b = bills[k]; b.sell = r2(b.sell); b.buy = r2(b.buy); b.profit = r2(b.profit); b.paid = r2(b.paid); b.pending = r2(Math.max(0, b.sell - b.paid)); return b; });
+  const S = listSales().map(x => ({ no: x.no, date: x.date, customer: x.customer, gstin: x.gstin ? 'yes' : 'MISSING', taxable: r2(x.taxable), gst: r2(num(x.cgst) + num(x.sgst) + num(x.igst)), total: r2(x.total), pdf: x.file ? 'yes' : 'MISSING' }));
+  const P = listPurchases().map(x => ({ date: x.date, vendor: x.vendor, invNo: x.invNo, type: x.category, what: String(x.desc).slice(0, 80), taxable: r2(x.taxable),
+    gst: r2(num(x.cgst) + num(x.sgst) + num(x.igst)), total: r2(x.total), itc: x.itc, forBill: x.forBill, paidVia: x.paidVia, file: x.file ? 'yes' : 'MISSING' }));
+  const sum = (a, k) => r2(a.reduce((t, x) => t + (Number(x[k]) || 0), 0));
+  return { totals: { trackerSell: sum(B, 'sell'), trackerBuy: sum(B, 'buy'), profit: sum(B, 'profit'), received: sum(B, 'paid'), pending: sum(B, 'pending'),
+    outputGst: sum(S, 'gst'), inputGstClaimable: r2(P.filter(p => p.itc !== 'No').reduce((t, p) => t + p.gst, 0)) }, trackerBills: B, salesRegister: S, purchaseRegister: P };
+}
+function askAi(q, hist, sh) {
+  const key = PropertiesService.getScriptProperties().getProperty('AI_KEY');
+  if (!key) throw new Error('AI is off — add an AI key in the Ask box settings (⚙)');
+  const today = Utilities.formatDate(new Date(), tz(), 'yyyy-MM-dd');
+  const sys = 'You are the bookkeeping assistant inside the billing website of Backbone First LLP (Jaipur, GSTIN 08AAYFB3810D1ZH), which resells electronics to IISc Bengaluru. ' +
+    'Today is ' + today + '. Indian financial year runs April to March. Amounts in the data include GST unless the field says taxable. ' +
+    'Tracker bills = what was sold on each sales bill, with buy price, sell price, profit, payment received and whether the bill was submitted. salesRegister = invoices issued. purchaseRegister = vendor bills received (forBill links a purchase to a sales bill). ' +
+    'Answer ONLY from the DATA below; never invent numbers. If the data does not have it, say so and say where to add it. Prefer the precomputed totals. ' +
+    'Reply in the same language the user writes in (English or Hinglish), short and direct: one or two lines, then a short "- " list if needed. Use ₹ with Indian number format. Bold key numbers with **. ' +
+    'You cannot change data; tell the user which page/button to use (Tracker, Bills, Tax Invoice, CA pack). Give tax guidance as general info and suggest confirming with their CA.\n\nDATA:\n' + JSON.stringify(aiData(sh));
+  const turns = (Array.isArray(hist) ? hist : []).slice(-6).filter(h => h && h.q && h.a).map(h => [{ role: 'user', text: String(h.q).slice(0, 500) }, { role: 'assistant', text: String(h.a).slice(0, 1500) }]).reduce((a, b) => a.concat(b), []);
+  turns.push({ role: 'user', text: q });
+  let res, body;
+  if (/^sk-ant-/.test(key)) {
+    res = UrlFetchApp.fetch('https://api.anthropic.com/v1/messages', { method: 'post', contentType: 'application/json', muteHttpExceptions: true,
+      headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01' },
+      payload: JSON.stringify({ model: 'claude-haiku-5-5', max_tokens: 900, system: sys, messages: turns.map(t => ({ role: t.role, content: t.text })) }) });
+    body = JSON.parse(res.getContentText() || '{}');
+    if (res.getResponseCode() !== 200) throw new Error('AI error: ' + ((body.error && body.error.message) || res.getResponseCode()));
+    return (body.content || []).map(c => c.text || '').join('').trim();
+  }
+  res = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent', { method: 'post', contentType: 'application/json', muteHttpExceptions: true,
+    headers: { 'x-goog-api-key': key },
+    payload: JSON.stringify({ systemInstruction: { parts: [{ text: sys }] }, contents: turns.map(t => ({ role: t.role === 'assistant' ? 'model' : 'user', parts: [{ text: t.text }] })) }) });
+  body = JSON.parse(res.getContentText() || '{}');
+  if (res.getResponseCode() !== 200) throw new Error('AI error: ' + ((body.error && body.error.message) || res.getResponseCode()));
+  const c = body.candidates && body.candidates[0];
+  return ((c && c.content && c.content.parts) || []).map(x => x.text || '').join('').trim() || 'No answer — try asking another way.';
+}
+/* run once from the editor to allow the AI connection */
+function authorize() { UrlFetchApp.fetch('https://www.google.com', { muteHttpExceptions: true }); }
+/* CA pack: the Excel file + every bill file of the period in one ZIP, saved in Drive / CA packs */
+function caZip(from, to, xlsx) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) throw new Error('Pick a valid period');
+  const inR = d => d && d >= from && d <= to, seen = {}, names = {}, blobs = [], missing = [];
+  const add = (url, path, label) => {
+    const m = String(url || '').match(/\/d\/([\w-]{20,})/); if (!m) { missing.push(label); return; }
+    if (seen[m[1]]) return; seen[m[1]] = 1;
+    try {
+      const f = DriveApp.getFileById(m[1]), b = f.getBlob(), ext = (f.getName().match(/\.[a-z0-9]{2,5}$/i) || ['.pdf'])[0];
+      let nm = path + safeName(label) + ext; while (names[nm]) nm = nm.replace(/(\.[a-z0-9]+)$/i, ' (2)$1'); names[nm] = 1;
+      blobs.push(b.setName(nm));
+    } catch (e) { missing.push(label + ' (file not found)'); }
+  };
+  listSales().filter(s => inR(s.date)).forEach(s => add(s.file, 'Sales bills/', s.no.replace(/\//g, '-') + (s.customer ? ' - ' + s.customer : '')));
+  listPurchases().filter(p => inR(p.date)).forEach(p => add(p.file, 'Purchase bills/', p.date + ' ' + p.vendor + ' ' + p.invNo));
+  if (xlsx && xlsx.b64) blobs.unshift(Utilities.newBlob(Utilities.base64Decode(xlsx.b64), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', safeName(xlsx.name || 'CA pack.xlsx')));
+  if (!blobs.length) throw new Error('No bill files in this period');
+  const name = 'Backbone CA pack ' + from + ' to ' + to + '.zip', folder = sub(rootFolder(), 'CA packs');
+  const old = folder.getFilesByName(name); while (old.hasNext()) old.next().setTrashed(true);
+  const f = folder.createFile(Utilities.zip(blobs, name));
+  return { zipUrl: f.getUrl(), zipId: f.getId(), files: blobs.length - (xlsx && xlsx.b64 ? 1 : 0), missing: missing, folderUrl: folder.getUrl() };
 }
 function sub(parent, name) { const it = parent.getFoldersByName(name); return it.hasNext() ? it.next() : parent.createFolder(name); }
 function monthName(dateIso) { const m = String(dateIso || '').match(/^(\d{4})-(\d{2})/); return m ? m[1] + '-' + m[2] + ' ' + MONTHS[+m[2] - 1] : 'No date'; }

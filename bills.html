@@ -63,7 +63,9 @@ let SALES=[],PUR=[],ROWS=[],DRIVE="",KIND="sales",EDIT=null,FILE=null,DELARM=0,T
 function toast(m){let t=$(".toast");if(!t){t=document.createElement("div");t.className="toast";document.body.appendChild(t)}t.textContent=m;clearTimeout(t._t);t._t=setTimeout(()=>t.remove(),3200)}
 
 /* ---------- load ---------- */
-async function load(){try{const d=await Tracker.call("listAll");take(d);fillFilters();draw()}catch(e){$("#list").innerHTML=`<div class="err">${esc(e.message)}</div>`}}
+function syncing(on){const b=$("[data-a=refresh]");if(b)b.textContent=on?"↻ Syncing…":"↻ Refresh"}
+async function load(fresh){let shown=false;const c=!fresh&&!SALES.length&&!PUR.length&&Tracker.peek("listAll");if(c){take(c);fillFilters();draw();shown=true}syncing(1);
+ try{const d=await Tracker.call("listAll",fresh?{fresh:true}:{});take(d);fillFilters();draw()}catch(e){if(shown||SALES.length)toast(e.message);else $("#list").innerHTML=`<div class="err">${esc(e.message)}</div>`}finally{syncing(0)}}
 function take(d){if(d.tree)TREE=d.tree;else if(d.sales&&KIND!=="drive")TREE=null;if(d.sales)SALES=d.sales;if(d.purchases)PUR=d.purchases;if(d.rows)ROWS=d.rows;if(d.driveUrl){DRIVE=d.driveUrl;$("#openDrive").href=au(DRIVE);$("#openDrive").hidden=false}}
 function fillFilters(){const fys=[...new Set([fyOf(today()),...SALES.map(s=>fyOf(s.date)),...PUR.map(p=>fyOf(p.date))].filter(Boolean))].sort().reverse();
  const cur=$("#fy").value||fys[0];$("#fy").innerHTML=`<option value="all">All years</option>`+fys.map(f=>`<option value="${f}">FY ${f}</option>`).join("");$("#fy").value=fys.includes(cur)||cur==="all"?cur:fys[0];
@@ -296,7 +298,7 @@ addEventListener("click",async e=>{if(e.target.closest("[data-stop]"))return;con
  if(a==="close")closeDrawer();
  if(a==="pv"){e.stopPropagation();preview(t.dataset.url,t.dataset.name);return}
  if(a==="pvclose"){closePv();return}
- if(a==="refresh"){TREE=null;load()}
+ if(a==="refresh"){TREE=null;load(true)}
  if(a==="new"){if(KIND==="purchases")purForm({});else saleForm({})}
  if(a==="editsale"){const s=SALES.find(x=>x.no===t.dataset.id);if(s)saleForm(s)}
  if(a==="attach"){e.stopPropagation();const s=SALES.find(x=>x.no===t.dataset.id);if(s){saleForm(s);$("#pick").click()}}

@@ -67,7 +67,9 @@ function links(){const c=Tracker.cfg();const o=$("#openSheet");
 function showSetup(on){$("#setup").hidden=!on;$("#main").hidden=on;const c=Tracker.cfg();$("#cUrl").value=c.url||"";$("#cKey").value=c.key||"";
  document.querySelectorAll("#acts [data-a=refresh],#acts [data-a=addrow],#acts [data-a=export]").forEach(b=>b.disabled=on);links()}
 
-async function load(){try{const d=await Tracker.call("list");ROWS=d.rows;links();draw()}catch(e){$("#list").innerHTML=`<div class="err">${esc(e.message)}</div>`}}
+function syncing(on){const b=$("[data-a=refresh]");if(b)b.textContent=on?"↻ Syncing…":"↻ Refresh"}
+async function load(fresh){const c=!fresh&&!ROWS.length&&Tracker.peek("list");if(c){ROWS=c.rows;links();draw()}syncing(1);
+ try{const d=await Tracker.call("list",fresh?{fresh:true}:{});ROWS=d.rows;links();draw()}catch(e){if(ROWS.length)toast(e.message);else $("#list").innerHTML=`<div class="err">${esc(e.message)}</div>`}finally{syncing(0)}}
 
 /* bill status: Received → Part received → Submitted → Not submitted */
 function billSt(rs){const s=rs.reduce((a,r)=>a+n(r.sell),0),p=rs.reduce((a,r)=>a+n(r.paid),0),sub=rs.some(r=>r.submitted==="Yes"),gst=rs[0].gst!=="No";
@@ -157,7 +159,7 @@ async function doExport(btn){const f=$("#xFrom").value,to=$("#xTo").value,stF=$(
  catch(e){$("#xErr").textContent=e.message}finally{btn.disabled=false}}
 
 addEventListener("click",async e=>{const t=e.target.closest("[data-a]");if(!t)return;const a=t.dataset.a;
- if(a==="refresh"){$("#list").innerHTML='<div class="hint">Loading…</div>';load()}
+ if(a==="refresh")load(true);
  if(a==="settings")showSetup($("#setup").hidden);
  if(a==="connect"){const url=$("#cUrl").value.trim(),key=$("#cKey").value.trim();$("#cErr").textContent="";
   if(!/^https:\/\/script\.google\.com\/macros\/s\/.+\/exec$/.test(url)){$("#cErr").textContent="Paste the web app URL ending in /exec";return}

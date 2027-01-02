@@ -6,7 +6,7 @@ window.Tracker = (function () {
   const ready = () => { const c = cfg(); return !!(c.url && c.key); };
 
   /* ---------- PIN: asked before the change, kept unlocked 15 min in this tab (never saved to disk) ---------- */
-  const PROT = { setBill: "change bill status", delete: "delete rows", deleteSale: "delete this bill", deletePurchase: "delete this bill" };
+  const PROT = { setBill: "change bill status", delete: "delete rows", deleteSale: "delete this bill", deletePurchase: "delete this bill", setAi: "change the AI key" };
   const sGet = () => { try { const o = JSON.parse(sessionStorage.getItem(SK)); return o && Date.now() - o.at < TTL ? o : null; } catch (e) { return null; } };
   const sSet = o => { try { o ? sessionStorage.setItem(SK, JSON.stringify(o)) : sessionStorage.removeItem(SK); } catch (e) {} chip(); };
   const hGet = () => { try { return localStorage.getItem(HK) || ""; } catch (e) { return ""; } };
@@ -107,8 +107,17 @@ window.Tracker = (function () {
     }
     if (!data.ok) throw new Error(data.error || "Tracker error");
     if (payload.pin && PROT[action]) remember(payload.pin);
-    if (data.sheetId) setCfg(Object.assign(cfg(), { sheetId: data.sheetId, sheetUrl: data.sheetUrl }));
+    if (data.sheetId && data.sheetId !== c.sheetId) setCfg(Object.assign(cfg(), { sheetId: data.sheetId, sheetUrl: data.sheetUrl }));
+    keep(data);
     return data;
   }
-  return { cfg, setCfg, ready, call, unlock, lock: () => forget(false) };
+  /* last answer kept on this device, so pages show at once and refresh in the background */
+  function keep(d) {
+    try {
+      if (d.rows) localStorage.setItem("ti-c:list", JSON.stringify({ at: Date.now(), d: { ok: true, rows: d.rows, sheetUrl: d.sheetUrl, sheetId: d.sheetId } }));
+      if (d.sales && d.purchases) localStorage.setItem("ti-c:listAll", JSON.stringify({ at: Date.now(), d: Object.assign({}, d, { tree: undefined, note: undefined }) }));
+    } catch (e) {}
+  }
+  function peek(action) { try { const o = JSON.parse(localStorage.getItem("ti-c:" + action)); return o && o.d && Date.now() - o.at < 7 * 864e5 ? o.d : null; } catch (e) { return null; } }
+  return { cfg, setCfg, ready, call, unlock, peek, lock: () => forget(false) };
 })();

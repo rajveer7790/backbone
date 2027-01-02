@@ -62,7 +62,7 @@ window.BillView = (function () {
 
   async function renderPdf() {
     const my = ++token, body = cur.querySelector(".bv-body");
-    const avail = Math.max(280, body.clientWidth - 24), dpr = Math.min(2.5, window.devicePixelRatio || 1);
+    const avail = Math.max(260, body.clientWidth - 24 - (body.scrollHeight > body.clientHeight ? 0 : 18)), dpr = Math.min(2.5, window.devicePixelRatio || 1);
     body.innerHTML = "";
     for (let i = 1; i <= pdfDoc.numPages; i++) {
       const page = await pdfDoc.getPage(i); if (my !== token) return;

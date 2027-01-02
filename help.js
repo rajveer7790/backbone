@@ -68,17 +68,18 @@
     return !!a && !!c && +a === +c && (!/\//.test(f) || f.slice(0, -a.length).toUpperCase() === bill.slice(0, -c.length).toUpperCase()); };
   const linkedTo = (p, bill) => forBills(p).some(f => linkOne(f, bill));
   const matches = (r, p) => { const t = toks(r.product), ps = new Set(toks(p.desc + " " + p.vendor)), c = t.filter(w => ps.has(w)); return c.length >= 2 || c.some(w => w.length >= 6); };
-  /* one purchase bill for two sales bills: split it by the Tracker items it matches (equal split if none match) */
-  function share(p, bill, B) {
+  /* one purchase bill for two sales bills: split it by what each sales bill still needs after its own bills (equal split if unclear) */
+  function share(p, bill, B, D) {
     const fb = forBills(p); if (fb.length < 2) return n(p.total);
-    const part = fb.map(f => { const b = B.find(x => linkOne(f, x.bill)); return b ? b.rs.filter(r => matches(r, p)).reduce((a, r) => a + n(r.buy), 0) : 0; });
-    const all = part.reduce((a, v) => a + v, 0), i = fb.findIndex(f => linkOne(f, bill));
-    return all > 0 && i >= 0 ? n(p.total) * part[i] / all : n(p.total) / fb.length;
+    const need = fb.map(f => { const b = B.find(x => linkOne(f, x.bill)); if (!b) return 0;
+      const own = D.pur.filter(q => forBills(q).length === 1 && linkedTo(q, b.bill)).reduce((a, q) => a + n(q.total), 0); return Math.max(0, b.buy - own); });
+    const all = need.reduce((a, v) => a + v, 0), i = fb.findIndex(f => linkOne(f, bill));
+    return all > 0 && i >= 0 ? n(p.total) * need[i] / all : n(p.total) / fb.length;
   }
   /* tracker bills whose bought items have no purchase bill saved */
   function purchaseGaps(D, B) {
     return B.filter(b => b.buy > 0).map(b => {
-      const linked = D.pur.filter(p => linkedTo(p, b.bill)), have = linked.reduce((a, p) => a + share(p, b.bill, B), 0), pt = linked.map(p => new Set(toks(p.desc + " " + p.vendor)));
+      const linked = D.pur.filter(p => linkedTo(p, b.bill)), have = linked.reduce((a, p) => a + share(p, b.bill, B, D), 0), pt = linked.map(p => new Set(toks(p.desc + " " + p.vendor)));
       const noBill = b.rs.filter(r => n(r.buy) > 0).filter(r => { const t = toks(r.product); return !pt.some(ps => { const c = t.filter(w => ps.has(w)); return c.length >= 2 || c.some(w => w.length >= 6); }); });
       return { b, linked, have, gap: r2(b.buy - have), noBill };
     }).filter(x => x.gap > 1 && (x.noBill.length || x.have < x.b.buy * 0.9));
